@@ -407,6 +407,9 @@ struct TConsoleModel
     QString mCurrentLine;
     int mEngineCursor = -1;
     QPoint mUserCursor;
+    // The last game prompt taken out of the buffer (TBuffer::holdPromptLine()), for the next command's echo
+    QString mHeldPromptText;
+    TLineFormat mHeldPromptFormat;
     // The run selectSection() marks. No 'm' prefix, like buffer above: the widget's members alias these.
     QPoint P_begin;
     QPoint P_end;

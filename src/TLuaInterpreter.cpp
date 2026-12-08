@@ -4875,6 +4875,10 @@ void TLuaInterpreter::setGMCPTable(QString& key, const QString& string_data)
 
 void TLuaInterpreter::setGMCPTable(QString& key, const QByteArray& utf8Data)
 {
+    // Character or room data means the login is over (see TBuffer::holdPromptLine())
+    if (mpHost && (key.startsWith(QLatin1String("Char.")) || key.startsWith(QLatin1String("Room.")))) {
+        mpHost->mGameDataSeen = true;
+    }
     lua_State* L = pGlobalLua;
     lua_getglobal(L, "gmcp"); //defined in Lua init
     if (!lua_istable(L, -1)) {
@@ -7608,6 +7612,24 @@ void TLuaInterpreter::abortAllDownloads()
     downloadMap.clear();
 }
 
+// Experimental: setBackgroundDim("console"|"map", 0..1), the pictures from MUDLET_CONSOLE_IMAGE and
+// MUDLET_MAP_IMAGE. The widgets are out of reach here, so the main window fills in the hook.
+std::function<void(const QString&, double)> gSetBackgroundDimHook;
+
+static int setBackgroundDim(lua_State* L)
+{
+    const QString which = QString::fromUtf8(luaL_checkstring(L, 1));
+    const double value = std::clamp(luaL_checknumber(L, 2), 0.0, 1.0);
+    if (which != QLatin1String("map") && which != QLatin1String("console")) {
+        return luaL_error(L, "setBackgroundDim: \"console\" or \"map\", not \"%s\"", which.toUtf8().constData());
+    }
+    if (gSetBackgroundDimHook) {
+        gSetBackgroundDimHook(which, value);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // No documentation available in wiki - internal function
 // This function initializes the main Lua Session interpreter.
 // on initialization of a new session *or* in case of an interpreter reset by the user.
@@ -7717,6 +7739,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "pumpEvents", TLuaInterpreter::pumpEvents);
     lua_register(pGlobalLua, "rearmLazyGlobals", TLuaInterpreter::rearmLazyGlobals);
     lua_register(pGlobalLua, "deleteLine", TLuaInterpreter::deleteLine);
+    lua_register(pGlobalLua, "setBackgroundDim", setBackgroundDim);
     lua_register(pGlobalLua, "copy", TLuaInterpreter::copy);
     lua_register(pGlobalLua, "cut", TLuaInterpreter::cut);
     lua_register(pGlobalLua, "paste", TLuaInterpreter::paste);

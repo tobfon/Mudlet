@@ -2497,6 +2497,47 @@ void TMapPainter::paintLabelHighlight(QPainter& painter, QRectF labelPaintRectan
     painter.restore();
 }
 
+namespace {
+qreal& backdropOpacity()
+{
+    static qreal opacity = [] {
+        bool ok = false;
+        const qreal value = qEnvironmentVariable("MUDLET_MAP_IMAGE_DIM").toDouble(&ok);
+        return (ok && value >= 0.0 && value <= 1.0) ? value : 0.6;
+    }();
+    return opacity;
+}
+} // namespace
+
+void TMapPainter::setBackdropOpacity(qreal opacity)
+{
+    backdropOpacity() = std::clamp(opacity, 0.0, 1.0);
+}
+
+// Experimental: a picture fixed behind the map, MUDLET_MAP_IMAGE=<file>, at MUDLET_MAP_IMAGE_DIM opacity
+void TMapPainter::paintBackdrop(QPainter& painter, const QSize& size)
+{
+    static const QImage source = [] {
+        const QString path = qEnvironmentVariable("MUDLET_MAP_IMAGE");
+        return path.isEmpty() ? QImage() : QImage(path);
+    }();
+    const qreal opacity = backdropOpacity();
+    if (source.isNull() || size.isEmpty()) {
+        return;
+    }
+    const qreal dpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+    const QSize pixels = (QSizeF(size) * dpr).toSize();
+    if (mBackdrop.size() != pixels) {
+        const QImage scaled = source.scaled(pixels, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        mBackdrop = QPixmap::fromImage(scaled.copy((scaled.width() - pixels.width()) / 2, (scaled.height() - pixels.height()) / 2, pixels.width(), pixels.height()));
+    }
+    mBackdrop.setDevicePixelRatio(dpr);
+    painter.save();
+    painter.setOpacity(opacity);
+    painter.drawPixmap(0, 0, mBackdrop);
+    painter.restore();
+}
+
 void TMapPainter::paintView(QPainter& painter, const View& view, PaintResult& result, const std::function<void(const View&)>& viewSettled)
 {
     setView(view);
@@ -2808,6 +2849,7 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
     const float exitWidth = 1 / eSize * mRoomWidth * rSize;
 
     painter.fillRect(0, 0, width(), height(), mpHost->mBgColor_2);
+    paintBackdrop(painter, QSize(width(), height()));
 
     auto pen = painter.pen();
     pen.setColor(mpHost->mFgColor_2);

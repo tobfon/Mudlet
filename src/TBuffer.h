@@ -651,6 +651,7 @@ public:
     QString& line(int lineNumber);
     bool silenceLine(int lineNumber);
     bool silenceCurrentTriggerLine();
+    void holdPromptLine();
     void silenceText(int lineNumber, const QString& text);
     void silenceTextInCurrentTriggerLine(const QString& text);
     void setSilenceIncomingLines(bool enabled) { mSilenceIncomingLines = enabled; }

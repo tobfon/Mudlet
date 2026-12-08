@@ -193,6 +193,8 @@ public:
     // Paints the whole view, the map info box included, at view.mSize. viewSettled is handed the frame's view just
     // before the info box's contributors run, so the Lua they run can read this frame's area and zoom from its caller.
     void paintView(QPainter&, const View&, PaintResult&, const std::function<void(const View&)>& viewSettled = {});
+    // How strongly MUDLET_MAP_IMAGE shows behind every map, 0 to 1
+    static void setBackdropOpacity(qreal opacity);
     // What the profile's enabled map info contributors give for the room, in the order the box shows them, but for
     // those that give no text; each runs here, a script's in Lua. infoColor is the colour of one that gives none.
     static QList<MapInfoLine> mapInfo(Host* pHost, TMap* pMap, int roomID, int displayAreaId, int selectionSize, QColor& infoColor);
@@ -391,6 +393,9 @@ public:
 
 private:
     void paintFrame(QPainter&, PaintResult&, const std::function<void(const View&)>& viewSettled);
+    void paintBackdrop(QPainter&, const QSize&);
+    // MUDLET_MAP_IMAGE scaled for the view, in device pixels
+    QPixmap mBackdrop;
     void resolveAreaExitClick(QPainter&, const QMap<int, QPointF>& areaExitsMap, const int speedWalkStartRoomId);
     void spendClick();
     // Why the save failed, empty when it did not

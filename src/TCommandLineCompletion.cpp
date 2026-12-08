@@ -31,7 +31,7 @@
 // need only type the first letters of a complicated name. Each further Tab or Shift+Tab moves through the others,
 // and Escape leaves the cycle.
 std::optional<TCommandLineCompletion::TabCompletion>
-TCommandLineCompletion::tabComplete(const QString& line, const bool forward, TBuffer& recent, const QSet<QString>& suggestions, const QSet<QString>& blacklist)
+TCommandLineCompletion::tabComplete(const QString& line, const bool forward, TBuffer& recent, const QSet<QString>& suggestions, const QSet<QString>& blacklist, const QStringList* order)
 {
     if ((mTabCount < 0) || (mUserKeptOnTyping)) {
         mTabTyped = line;
@@ -69,22 +69,33 @@ TCommandLineCompletion::tabComplete(const QString& line, const bool forward, TBu
     // One pass over the buffer collects only the words that can complete lastWord, so
     // deduplicating and the blacklist work on those rather than on every word
     const auto options = QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption;
+    // A script's suggestions first, in the order it added them, then the buffer's words, the most recent first
     QStringList candidates;
-    const QRegularExpression bufferWord(qsl(R"((?<!\w)%1\w+)").arg(lastWord), options);
-    for (const QRegularExpressionMatch& wordMatch : bufferWord.globalMatch(buffer)) {
-        candidates.append(wordMatch.captured());
-    }
     const QRegularExpression suggestion(qsl(R"(^%1\w+)").arg(lastWord), options);
-    for (const QString& word : suggestions) {
-        if (word.contains(suggestion)) {
+    QStringList inOrder;
+    if (order) {
+        inOrder = *order;
+    } else {
+        inOrder = QStringList(suggestions.cbegin(), suggestions.cend());
+    }
+    for (const QString& word : std::as_const(inOrder)) {
+        if (suggestions.contains(word) && word.contains(suggestion)) {
             candidates.append(word);
         }
     }
+    QStringList bufferWords;
+    const QRegularExpression bufferWord(qsl(R"((?<!\w)%1\w+)").arg(lastWord), options);
+    for (const QRegularExpressionMatch& wordMatch : bufferWord.globalMatch(buffer)) {
+        bufferWords.append(wordMatch.captured());
+    }
+    for (auto it = bufferWords.crbegin(); it != bufferWords.crend(); ++it) {
+        candidates.append(*it);
+    }
 
-    // Each word once, the most recently seen first
+    // Each word once, where it is first offered
     QStringList filterList;
     QSet<QString> seen;
-    for (auto it = candidates.crbegin(); it != candidates.crend(); ++it) {
+    for (auto it = candidates.cbegin(); it != candidates.cend(); ++it) {
         if (seen.contains(*it)) {
             continue;
         }

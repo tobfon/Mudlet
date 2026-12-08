@@ -51,6 +51,13 @@
 #include "TFeatureCallout.h"
 #include "TLabelModel.h"
 #include "TMainConsole.h"
+#include "TMapPainter.h"
+#if defined(INCLUDE_GPU_CONSOLE)
+#include "TConsoleGpuView.h"
+#endif
+#include <functional>
+// Defined with Lua's setBackgroundDim() in TLuaInterpreter.cpp
+extern std::function<void(const QString&, double)> gSetBackgroundDimHook;
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #ifdef INCLUDE_MCPSERVER
@@ -1498,6 +1505,32 @@ void mudlet::init()
     setupUi(this);
     setUnifiedTitleAndToolBarOnMac(true);
     setContentsMargins(0, 0, 0, 0);
+    // Experimental: the whole window see-through, e.g. MUDLET_WINDOW_OPACITY=0.92
+    {
+        bool ok = false;
+        const double opacity = qEnvironmentVariable("MUDLET_WINDOW_OPACITY").toDouble(&ok);
+        if (ok && opacity > 0.2 && opacity < 1.0) {
+            setWindowOpacity(opacity);
+        }
+    }
+    // Experimental: Lua's setBackgroundDim() reaches the pictures behind the console and the maps through this
+    gSetBackgroundDimHook = [](const QString& which, double value) {
+        if (which == QLatin1String("map")) {
+            TMapPainter::setBackdropOpacity(value);
+        }
+        for (QWidget* pWidget : QApplication::allWidgets()) {
+            if (which == QLatin1String("map") && pWidget->inherits("T2DMap")) {
+                pWidget->update();
+            }
+#if defined(INCLUDE_GPU_CONSOLE)
+            if (which == QLatin1String("console")) {
+                if (auto* pView = qobject_cast<TConsoleGpuView*>(pWidget)) {
+                    pView->setBackdropDim(static_cast<float>(value));
+                }
+            }
+#endif
+        }
+    };
     setAcceptDrops(true); // Enable drag and drop for profile tabs
     menuGames->setToolTipsVisible(true);
     menuEditor->setToolTipsVisible(true);

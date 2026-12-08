@@ -7,7 +7,9 @@ mudlet.supports = {
   coroutines = true,
   mmcp = true,
   namedPatterns = true,
-  osVersion = true
+  osVersion = true,
+  -- Tab offers addCmdLineSuggestion() words first, in the order they were added
+  orderedCmdLineSuggestions = true
 }
 
 -- enforce uniform locale so scripts don't get

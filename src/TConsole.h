@@ -153,6 +153,7 @@ public:
     void showCommandEcho(const TConsoleModel::CommandEcho&);
     // The Central Debug Console's find bar is hidden until Ctrl+F or its context menu calls this.
     void showSearchBar();
+    bool inlineSearchActive() const;
     void printFormatted(const QString& text, const std::vector<TChar>& formatting, const TLinkStore& sourceLinkStore) override;
     void printDebugLine(const QString& text, const QColor& foreground, const QColor& background, qint64 arrivalMSecs) override;
     void discardAll() override;

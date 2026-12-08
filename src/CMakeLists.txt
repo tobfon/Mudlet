@@ -802,6 +802,11 @@ if(USE_MCPSERVER)
   find_package(Qt6 COMPONENTS HttpServer REQUIRED)
 endif()
 
+# The GPU console needs QRhi (a private Qt API) and baked shaders; without them it is left out
+if(USE_GUI AND NOT EMSCRIPTEN)
+  find_package(Qt6 6.8.2 QUIET COMPONENTS GuiPrivate ShaderTools ShaderToolsPrivate)
+endif()
+
 find_package(Qt6 COMPONENTS TextToSpeech QUIET)
 
 message(STATUS "Qt version: ${Qt6Core_VERSION}")
@@ -1276,6 +1281,18 @@ if(USE_GUI)
       edbee-lib
       ${QT_APP_LIBS}
       ${LIB_MUDLET_TARGET})
+
+  if(TARGET Qt6::GuiPrivate AND TARGET Qt6::ShaderToolsPrivate AND COMMAND qt_add_shaders)
+    target_sources(${LIB_MUDLET_APP_TARGET} PRIVATE TConsoleGpuView.cpp TConsoleGpuView.h)
+    # ShaderTools bakes a Ghostty cursor shader at run time, so any one can be dropped in
+    target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC Qt6::GuiPrivate Qt6::ShaderToolsPrivate)
+    qt_add_shaders(${LIB_MUDLET_APP_TARGET} "gpuconsole_shaders" PREFIX "/gpuconsole" GLSL "330,300es" HLSL 50 MSL 12
+        FILES shaders/console_present.vert shaders/console_present.frag)
+    qt_add_resources(${LIB_MUDLET_APP_TARGET} "gpuconsole_ghostty" PREFIX "/gpuconsole"
+        FILES shaders/ghostty/ghostty_head.glsl shaders/ghostty/ghostty_tail.glsl shaders/ghostty/lantern-cursor.glsl)
+    target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_GPU_CONSOLE)
+    message(STATUS "GPU console included")
+  endif()
 
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.

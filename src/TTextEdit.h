@@ -46,6 +46,7 @@ class Host;
 class TBuffer;
 class TConsole;
 class TChar;
+class TConsoleGpuView;
 class TGlyphCache;
 
 class QScrollBar;
@@ -69,6 +70,11 @@ public:
     void drawForeground(QPainter&, const QRect&);
     void showNewLines();
     void forceUpdate();
+    // The command line's text or caret changed, so the copy drawn at the prompt is stale
+    void inlineInputChanged();
+    static bool inlineInputAsked();
+    static QColor inlineCaretColor();
+    static QColor inlineInputColor();
     void stopDragScroll();
     // Records that the text of these buffer lines changed where it stands,
     // rather than the whole screen being untrustworthy. Unlike forceUpdate()
@@ -296,6 +302,17 @@ private:
     // Owns the timestamp text the layouts' graphemes view; formatTimeStamp()
     // keeps only its latest result, and the line text itself lives in TBuffer.
     mutable std::vector<QString> mLaidOutTimeStamps;
+    // PERF PROBE (local branch only): per-paint timings, written when MUDLET_PAINT_TIMING names a file
+    struct PaintTiming
+    {
+        qint64 layoutNs = 0;
+        qint64 paintNs = 0;
+        qint64 blitNs = 0;
+        int rows = 0;
+        int layouts = 0;
+    };
+    mutable PaintTiming mPaintTiming;
+    void writePaintTiming(qint64 totalNs);
     int mFontHeight;
     int mFontWidth;
     bool mForceUpdate = false;
@@ -344,6 +361,27 @@ private:
     // reaches an end of the buffer are those rows moved back to the other end.
     QImage mScreenBuffer;
     int mScreenTop = 0;
+    // Rows the ring moved to its other end since the last frame was shown: from, to, count
+    int mScreenRingMove[3] = {0, 0, 0};
+    // Shows the cached screen through the GPU instead of copying it onto the widget
+    QPointer<TConsoleGpuView> mpGpuView;
+    bool mGpuViewPending = false;
+    bool gpuConsoleWanted() const;
+    // The command line drawn after the prompt: the prompt's rows copied from the
+    // finished frame with the input painted over them, never kept in the cache.
+    QImage mInputOverlay;
+    int mInputOverlayTop = 0;
+    int mInputRow = -1;
+    // Rows the input takes below the prompt's, which the text above scrolls up to make room for
+    int mInputExtraRows = 0;
+    QRect mInputCaretRect;
+    QString mInputText;
+    QString mSearchText;
+    LineLayout mInputLayout;
+    bool inlineInputWanted() const;
+    int inlineInputLine() const;
+    void paintInputChrome(QPainter& p, int row) const;
+    void buildInlineInput(const QImage& screen, const QImage* transient, int transientFirst, int transientEnd, const QFont& font, qreal dpr, int lineOffset);
     // Device size of the frame last left in the window; empty while none is.
     QSize mCachedScreenSize;
     // Cosmetic repaints - hover, selection - draw here, over a copy of the

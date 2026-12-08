@@ -429,6 +429,22 @@ TConsoleModel::CommandEcho TConsoleModel::printCommand(QString& msg)
         notifyPrinted(msg + QChar::LineFeed, PrintedInto::committedLineEnd, format);
         return {CommandEcho::Kind::PromptLine, lineBeforeNewContent, lineBeforeNewContent + 1 + down};
     }
+    // A prompt held out of the buffer comes back in front of the command it was answered with
+    if (!mHeldPromptText.isEmpty()) {
+        const QString prompt = std::exchange(mHeldPromptText, QString());
+        const TLineFormat format = std::exchange(mHeldPromptFormat, TLineFormat());
+        if (!buffer.lineBuffer.isEmpty() && !buffer.lineBuffer.back().isEmpty()) {
+            print(QString(QChar::LineFeed), mCommandFgColor, mCommandBgColor);
+        }
+        int start = 0;
+        auto it = format.begin();
+        for (int i = 1, total = std::min(static_cast<int>(prompt.size()), static_cast<int>(format.size())); i <= total; ++i) {
+            if (i == total || it[i].foreground() != it[start].foreground() || it[i].background() != it[start].background()) {
+                print(prompt.mid(start, i - start), it[start].foreground(), it[start].background());
+                start = i;
+            }
+        }
+    }
     msg.append(QChar::LineFeed);
     print(msg, mCommandFgColor, mCommandBgColor);
     return {CommandEcho::Kind::NewLines};

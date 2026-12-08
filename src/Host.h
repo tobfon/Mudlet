@@ -449,6 +449,8 @@ public:
     // code that can run that early has to be able to see "not there yet"
     // rather than dereference the shared_ptr.
     TConsoleModel* mainConsoleModelOrNull() { return mpMainConsoleModel.get(); }
+    // Character or room GMCP seen on this connection: the login questions are over
+    bool mGameDataSeen = false;
     // The concrete main console widget, or nullptr while this profile has none.
     // For widget-side code: this and setMainConsoleView() are defined in
     // TMainConsole.cpp, so that Host.cpp never needs the widget's definition.

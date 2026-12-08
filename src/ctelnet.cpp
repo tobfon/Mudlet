@@ -1541,6 +1541,9 @@ void cTelnet::slot_socketDisconnected()
 #endif
     mLookingUpHost = false;
     mPendingConnectionAttempts = 0;
+    if (mpHost) {
+        mpHost->mGameDataSeen = false;
+    }
     // Ahead of the shutdown check below, since the reset() that would otherwise
     // do it is past that return and a beat has no connection left to time
     abandonNetworkLatencyMeasurement();

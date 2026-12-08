@@ -3126,6 +3126,7 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
         if (mSilenceIncomingLines) {
             silenceCurrentTriggerLine();
         }
+        holdPromptLine();
 #ifndef QT_NO_DEBUG
         // A write bypassing materialisePreTriggerPassLine() fails silently (color triggers match the
         // recolored text), so catch it here, wherever earlier triggers moved the line to:
@@ -7654,6 +7655,25 @@ bool TBuffer::silenceLine(const int lineNumber)
     }
 
     return applyAttribute(QPoint(0, lineNumber), QPoint(lineLength, lineNumber), TChar::Silenced, true);
+}
+
+// With the input drawn in its own row (MUDLET_INLINE_INPUT), a game prompt is taken out of the
+// main console once its triggers have run, and comes back only in front of the next command sent
+void TBuffer::holdPromptLine()
+{
+    static const bool wanted = qEnvironmentVariableIntValue("MUDLET_INLINE_INPUT") == 1 && qEnvironmentVariable("MUDLET_KEEP_PROMPTS") != QLatin1String("1");
+    const int line = mPreTriggerPassLineNumber;
+    // Login questions ("Name:", "Password:") stay: only prompts once the game sends character or room data
+    if (!wanted || !mpModel || !mpHost || !mpHost->mGameDataSeen || mpHost->mainConsoleModelOrNull() != mpModel || line < 0 || line >= promptBuffer.size()
+        || !promptBuffer.at(line) || line >= static_cast<int>(buffer.size())) {
+        return;
+    }
+    mpModel->mHeldPromptText = lineBuffer.at(line);
+    mpModel->mHeldPromptFormat = buffer.at(line);
+    const QPoint cursor = mpModel->mUserCursor;
+    mpModel->mUserCursor = QPoint(0, line);
+    mpModel->deleteLineAtCursor();
+    mpModel->mUserCursor = cursor;
 }
 
 bool TBuffer::silenceCurrentTriggerLine()

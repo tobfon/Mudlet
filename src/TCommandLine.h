@@ -162,6 +162,8 @@ private:
     QPoint mPopupPosition;
     QString mSpellCheckedWord;
     QSet<QString> commandLineSuggestions;
+    // commandLineSuggestions in the order they were added, which Tab offers them in
+    QStringList mSuggestionOrder;
     QSet<QString> tabCompleteBlacklist;
     // The file used to store the command history between sessions:
     QString mBackingFileName;

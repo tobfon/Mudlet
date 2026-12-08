@@ -600,6 +600,14 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
+            // Drawn at the prompt, the main command line has no footer row: the search floats over the text
+            if (mType == enums::MainCommandLine && TTextEdit::inlineInputAsked()) {
+                mpConsole->mUpperPane->slot_copySelectionToSearchBar();
+                mpConsole->showSearchBar();
+                ke->accept();
+                return true;
+            }
+
             // The search box is in the footer row, which goes while a script has the main command line placed
             if (mpConsole->mainCommandLinePlaced()) {
                 ke->accept();
@@ -714,6 +722,18 @@ bool TCommandLine::event(QEvent* event)
             if (keybindingMatched(ke)) {
                 // Process as a possible key binding if there are ANY modifiers
                 // other than <CTRL> and/or <SHIFT>
+                return true;
+            }
+            // Alt deletes the word before the caret, as in a terminal: Qt reads it as Undo on Windows,
+            // which takes back a whole run of typing
+            if ((ke->modifiers() & allModifiers) == Qt::AltModifier) {
+                QKeyEvent wordBackspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::ControlModifier);
+                mHistoryBuffer = 0;
+                mCompletion.reset();
+                mCompletion.resetHistoryWalk();
+                editAndSpellCheck(&wordBackspace, KeyEdit::Backspace);
+                adjustHeight();
+                ke->accept();
                 return true;
             }
             break;
@@ -957,6 +977,21 @@ bool TCommandLine::event(QEvent* event)
             if (handleCtrlTabChange(ke, 10)) {
                 return true;
             }
+            return false;
+
+        case Qt::Key_Left:
+        case Qt::Key_Right:
+            if (keybindingMatched(ke)) {
+                return true;
+            }
+            // Alt jumps a word, as in a terminal; with Shift it selects on the way
+            if ((ke->modifiers() & (allModifiers & ~Qt::ShiftModifier)) == Qt::AltModifier) {
+                moveCursor(ke->key() == Qt::Key_Left ? QTextCursor::WordLeft : QTextCursor::WordRight,
+                           (ke->modifiers() & Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
+                ke->accept();
+                return true;
+            }
+            processNormalKey(ke);
             return false;
 
         case Qt::Key_Equal:
@@ -1526,7 +1561,7 @@ void TCommandLine::enterCommand(QKeyEvent* event)
 
 void TCommandLine::handleTabCompletion(bool direction)
 {
-    const auto completion = mCompletion.tabComplete(toPlainText(), direction, mpHost->mainConsoleView()->buffer, commandLineSuggestions, tabCompleteBlacklist);
+    const auto completion = mCompletion.tabComplete(toPlainText(), direction, mpHost->mainConsoleView()->buffer, commandLineSuggestions, tabCompleteBlacklist, &mSuggestionOrder);
     if (!completion) {
         return;
     }
@@ -1845,6 +1880,9 @@ void TCommandLine::releaseFunc(const int existingFunction, const int newFunction
 //This method adds word to internal suggestion list for command line tab auto completion
 void TCommandLine::addSuggestion(const QString& suggestion)
 {
+    if (!commandLineSuggestions.contains(suggestion)) {
+        mSuggestionOrder.append(suggestion);
+    }
     commandLineSuggestions += suggestion;
 }
 
@@ -1852,12 +1890,14 @@ void TCommandLine::addSuggestion(const QString& suggestion)
 void TCommandLine::removeSuggestion(const QString& suggestion)
 {
     commandLineSuggestions.remove(suggestion);
+    mSuggestionOrder.removeAll(suggestion);
 }
 
 //This method clears all suggestions added for command line
 void TCommandLine::clearSuggestions()
 {
     commandLineSuggestions.clear();
+    mSuggestionOrder.clear();
 }
 
 void TCommandLine::addBlacklist(const QString& word)
