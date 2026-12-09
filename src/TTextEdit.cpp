@@ -1618,10 +1618,16 @@ QImage TTextEdit::renderWhatIsBehind(const QSize& pixels, const qreal dpr) const
         chain.prepend(pLevel);
     }
     const QRect area(mapTo(top, QPoint(0, 0)), size());
+    // render() puts the top left of the part it draws at the offset, not the widget's own top left
+    auto renderPart = [&](QWidget* pWidget, const QPoint& origin, QWidget::RenderFlags flags) {
+        const QRect part = area.translated(-origin).intersected(pWidget->rect());
+        if (!part.isEmpty()) {
+            pWidget->render(&painter, origin + part.topLeft() - area.topLeft(), QRegion(part), flags);
+        }
+    };
     for (qsizetype i = 0; i < chain.size(); ++i) {
         QWidget* pLevel = chain.at(i);
-        const QPoint levelOrigin = pLevel->mapTo(top, QPoint(0, 0));
-        pLevel->render(&painter, levelOrigin - area.topLeft(), QRegion(area.translated(-levelOrigin)), QWidget::DrawWindowBackground);
+        renderPart(pLevel, pLevel->mapTo(top, QPoint(0, 0)), QWidget::DrawWindowBackground);
         const QObject* pNext = i + 1 < chain.size() ? chain.at(i + 1) : static_cast<const QObject*>(this);
         for (QObject* pChild : pLevel->children()) {
             if (pChild == pNext) {
@@ -1636,7 +1642,7 @@ QImage TTextEdit::renderWhatIsBehind(const QSize& pixels, const qreal dpr) const
             if (!belowArea.intersects(area)) {
                 continue;
             }
-            pBelow->render(&painter, belowArea.topLeft() - area.topLeft(), QRegion(area.translated(-belowArea.topLeft())), QWidget::DrawWindowBackground | QWidget::DrawChildren);
+            renderPart(pBelow, belowArea.topLeft(), QWidget::DrawWindowBackground | QWidget::DrawChildren);
         }
     }
     return image;
@@ -1937,15 +1943,21 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
     if (searching && row > 0) {
         const QLineEdit* pSearch = mpConsole->mpBufferSearchBox;
         const QString query = pSearch->text();
+        const int labelSize = 5;
+        mSearchText = qsl("find ") + query;
+        // Until something is typed, the keys that step through the matches; dim, as the label is
+        if (query.isEmpty()) {
+            //: Hint in the search box drawn at the game's prompt, after "find ", until a search is typed
+            mSearchText += QChar::Space + tr("Enter older · Shift+Enter newer");
+        }
+        const int hintFrom = labelSize + static_cast<int>(query.size());
         const int boxRow = row - 1;
-        const int boxColumns = std::clamp(static_cast<int>(query.size()) + 9, 24, std::max(24, mScreenWidth - 4));
+        const int boxColumns = std::clamp(static_cast<int>(mSearchText.size()) + 4, 24, std::max(24, mScreenWidth - 4));
         const int boxLeft = std::max(0, mScreenWidth - boxColumns - 1);
         searchBox = QRectF(boxLeft * mFontWidth - mFontWidth * 0.4, boxRow * mFontHeight - 3, (boxColumns + 0.8) * mFontWidth, mFontHeight + 6);
         boxColor = QColor((consoleBg.red() * 5 + caretColor.red()) / 6, (consoleBg.green() * 5 + caretColor.green()) / 6, (consoleBg.blue() * 5 + caretColor.blue()) / 6);
         const QColor labelColor((inputColor.red() + consoleBg.red()) / 2, (inputColor.green() + consoleBg.green()) / 2, (inputColor.blue() + consoleBg.blue()) / 2);
         // The layout borrows the text it lays out, so it is kept in a member until painted
-        const int labelSize = 5;
-        mSearchText = qsl("find ") + query;
         const int searchCaret = pSearch->cursorPosition() + labelSize;
         const int searchSelStart = pSearch->hasSelectedText() ? pSearch->selectionStart() + labelSize : 0;
         const int searchSelEnd = pSearch->hasSelectedText() ? searchSelStart + static_cast<int>(pSearch->selectedText().size()) : 0;
@@ -1962,7 +1974,7 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
                 break;
             }
             const size_t before = mInputLayout.size();
-            const TChar& look = index < labelSize ? labelLook : queryLook;
+            const TChar& look = (index < labelSize || index >= hintFrom) ? labelLook : queryLook;
             const int width = layoutGrapheme(mInputLayout, at, QStringView(mSearchText).sliced(index, next - index), at.x(), notABufferLine, look);
             const bool caretHere = searchCaret >= index && searchCaret < next;
             const bool selected = !caretHere && index >= searchSelStart && index < searchSelEnd;

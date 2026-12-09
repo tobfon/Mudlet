@@ -690,8 +690,15 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     commandLinePalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
     commandLinePalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
     commandLinePalette.setColor(QPalette::Window, mpHost->mCommandLineBgColor);
-    mpBufferSearchBox->setToolTip(utils::richText(tr("Search buffer.")));
+    //: Tooltip of the search box at the main window's bottom right
+    mpBufferSearchBox->setToolTip(utils::richText(tr("Search buffer. Enter finds the next match up, Shift+Enter the next one down.")));
     connect(mpBufferSearchBox, &QLineEdit::returnPressed, this, &TConsole::slot_searchBufferUp);
+    // Shortcuts are matched before the box sees the key, so these come ahead of its returnPressed
+    for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        auto* pShortcut_searchDown = new QShortcut(QKeySequence(Qt::SHIFT | key), mpBufferSearchBox);
+        pShortcut_searchDown->setContext(Qt::WidgetShortcut);
+        connect(pShortcut_searchDown, &QShortcut::activated, this, &TConsole::slot_searchBufferDown);
+    }
 
     mpAction_searchOptions = new QAction(tr("Search Options"), this);
     mpAction_searchOptions->setObjectName(qsl("mpAction_searchOptions"));
