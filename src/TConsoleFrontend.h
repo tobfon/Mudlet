@@ -369,6 +369,10 @@ public:
     virtual void setGpuConsole(bool state) = 0;
     // The effects the GPU console runs over its text, as Host::setConsoleEffects() holds them.
     virtual void setConsoleEffects(const QString& effects) = 0;
+    // The colours or caret style of the input drawn at the prompt changed.
+    virtual void inputRowStyleChanged() = 0;
+    // Draws the input at the game's prompt when true, in the line below the text when false.
+    virtual void setInputAtPrompt(bool state) = 0;
     // Caret navigation of the text: on moves keyboard focus to it, grabbing the keyboard on Windows and Linux;
     // off releases that and makes the command line its focus proxy again.
     virtual void setCaretMode(bool enabled) = 0;

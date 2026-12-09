@@ -7163,6 +7163,33 @@ void Host::setConsoleEffects(const QString& effects)
     }
 }
 
+void Host::setInputAtPrompt(const bool state)
+{
+    if (mInputAtPrompt != state) {
+        mInputAtPrompt = state;
+        consoleFrontend()->setInputAtPrompt(state);
+        raiseSettingChangedEvent(qsl("inputAtPrompt"), state);
+    }
+}
+
+void Host::setInputRowColors(const QColor& caret, const QColor& text, const QColor& marker)
+{
+    if (mInputCaretColor != caret || mInputTextColor != text || mPromptMarkerColor != marker) {
+        mInputCaretColor = caret;
+        mInputTextColor = text;
+        mPromptMarkerColor = marker;
+        consoleFrontend()->inputRowStyleChanged();
+    }
+}
+
+void Host::setInputCaretStyle(const QString& style)
+{
+    if (mInputCaretStyle != style) {
+        mInputCaretStyle = style;
+        consoleFrontend()->inputRowStyleChanged();
+    }
+}
+
 QPair<bool, QStringList> Host::getLines(const QString& windowName, const int lineFrom, const int lineTo)
 {
     auto pModel = consoleModelNamed(windowName);

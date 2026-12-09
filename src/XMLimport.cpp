@@ -1179,6 +1179,15 @@ void XMLimport::readHost(Host* pHost)
     }
 
     pHost->setConsoleEffects(attributes().value(qsl("consoleEffects")).toString());
+    pHost->setInputAtPrompt(attributes().value(qsl("inputAtPrompt")) == YES);
+    pHost->setKeepPrompts(attributes().value(qsl("keepPrompts")) == YES);
+    // QColor reads an empty name as invalid, the default
+    pHost->setInputRowColors(QColor(attributes().value(qsl("inputCaretColor")).toString()),
+                             QColor(attributes().value(qsl("inputTextColor")).toString()),
+                             QColor(attributes().value(qsl("promptMarkerColor")).toString()));
+    if (const QString caretStyle = attributes().value(qsl("inputCaretStyle")).toString(); !caretStyle.isEmpty()) {
+        pHost->setInputCaretStyle(caretStyle);
+    }
 
     if (attributes().hasAttribute(QLatin1String("CommandLineHistorySaveSize"))) {
         bool sizeRead = false;

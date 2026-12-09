@@ -602,7 +602,7 @@ bool TCommandLine::event(QEvent* event)
             }
 
             // Drawn at the prompt, the main command line has no footer row: the search floats over the text
-            if (mType == enums::MainCommandLine && TTextEdit::inlineInputAsked()) {
+            if (mType == enums::MainCommandLine && mpHost->inputAtPromptActive()) {
                 mpConsole->mUpperPane->slot_copySelectionToSearchBar();
                 mpConsole->showSearchBar();
                 ke->accept();

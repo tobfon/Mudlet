@@ -154,6 +154,7 @@ public:
     // The Central Debug Console's find bar is hidden until Ctrl+F or its context menu calls this.
     void showSearchBar();
     bool inlineSearchActive() const;
+    void applyInputAtPrompt(bool state);
     void printFormatted(const QString& text, const std::vector<TChar>& formatting, const TLinkStore& sourceLinkStore) override;
     void printDebugLine(const QString& text, const QColor& foreground, const QColor& background, qint64 arrivalMSecs) override;
     void discardAll() override;
@@ -405,6 +406,9 @@ private:
     // In the main console the search box shares commandSplitter, so the seam must span mpFoot
     QWidget* mpFootSeam = nullptr;
     QWidget* mpFoot = nullptr;
+    // Where the main console's search widgets sit while its input is in the foot row
+    QHBoxLayout* mpLayoutButtonLayer = nullptr;
+    QShortcut* mpShortcut_leaveSearch = nullptr;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(TConsole::ConsoleType)

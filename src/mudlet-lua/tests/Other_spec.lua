@@ -2678,6 +2678,7 @@ describe("Tests Other.lua functions", function()
         "muteMediaAPI",
         "muteMediaGame",
         "compactInputLine",
+        "inputAtPrompt",
         "mapperPanelVisible",
         "enableClosedCaption",
         "advertiseScreenReader",

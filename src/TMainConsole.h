@@ -108,6 +108,8 @@ public:
     void setCompactInputLine(bool state) override { TConsole::setCompactInputLine(state); }
     void setGpuConsole(bool state) override;
     void setConsoleEffects(const QString& effects) override;
+    void inputRowStyleChanged() override;
+    void setInputAtPrompt(bool state) override;
     void setCaretMode(bool enabled) override { TConsole::setCaretMode(enabled); }
     void showNewLines() override { TConsole::showNewLines(); }
     void showCommandEcho(const TConsoleModel::CommandEcho& echo) override { TConsole::showCommandEcho(echo); }

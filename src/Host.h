@@ -847,6 +847,23 @@ public:
     // The effects the GPU console runs over its text, as "bloom:0.6,phosphor"; empty for none
     void setConsoleEffects(const QString& effects);
     const QString& getConsoleEffects() const { return mConsoleEffects; }
+    // Typing at the game's prompt instead of in a line below the text: the saved choice, read when the
+    // main console is built, and what that console was built with
+    void setInputAtPrompt(const bool state);
+    bool getInputAtPrompt() const { return mInputAtPrompt; }
+    bool inputAtPromptActive() const { return mInputAtPromptActive; }
+    void setInputAtPromptActive(const bool state) { mInputAtPromptActive = state; }
+    // With input at the prompt, prompts stay in the scrollback instead of moving into the input row
+    void setKeepPrompts(const bool state) { mKeepPrompts = state; }
+    bool getKeepPrompts() const { return mKeepPrompts; }
+    // The input row's colours; an invalid colour is the default
+    void setInputRowColors(const QColor& caret, const QColor& text, const QColor& marker);
+    QColor getInputCaretColor() const { return mInputCaretColor; }
+    QColor getInputTextColor() const { return mInputTextColor; }
+    QColor getPromptMarkerColor() const { return mPromptMarkerColor; }
+    // "glow" or "plain"
+    void setInputCaretStyle(const QString& style);
+    const QString& getInputCaretStyle() const { return mInputCaretStyle; }
     // Only ever raised for a setting that really changed, or a handler that
     // writes the value back through setConfig() would loop.
     void raiseSettingChangedEvent(const QString& settingName, const bool value);
@@ -1992,6 +2009,13 @@ private:
     // Now a per profile option this one represents the state of this profile:
     bool mCompactInputLine = false;
     QString mConsoleEffects;
+    bool mInputAtPrompt = false;
+    bool mInputAtPromptActive = false;
+    bool mKeepPrompts = false;
+    QColor mInputCaretColor;
+    QColor mInputTextColor;
+    QColor mPromptMarkerColor;
+    QString mInputCaretStyle = qsl("glow");
 
     QTimer purgeTimer;
 

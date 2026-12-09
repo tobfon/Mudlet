@@ -10986,6 +10986,34 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.setConsoleEffects(getVerifiedString(L, __func__, 2, "value"));
         return success();
     }
+    if (key == qsl("inputAtPrompt")) {
+        host.setInputAtPrompt(getVerifiedBool(L, __func__, 2, "value"));
+        return success();
+    }
+    if (key == qsl("keepPrompts")) {
+        host.setKeepPrompts(getVerifiedBool(L, __func__, 2, "value"));
+        return success();
+    }
+    if (key == qsl("inputCaretColor") || key == qsl("inputTextColor") || key == qsl("promptMarkerColor")) {
+        const QString name = getVerifiedString(L, __func__, 2, "value");
+        // Empty puts back the default
+        const QColor color = name.isEmpty() ? QColor() : QColor(name);
+        if (!name.isEmpty() && !color.isValid()) {
+            return warnArgumentValue(L, __func__, qsl("%1 must be a color such as \"#3cc8b4\", or \"\" for the default, not \"%2\"").arg(key, name));
+        }
+        host.setInputRowColors(key == qsl("inputCaretColor") ? color : host.getInputCaretColor(),
+                               key == qsl("inputTextColor") ? color : host.getInputTextColor(),
+                               key == qsl("promptMarkerColor") ? color : host.getPromptMarkerColor());
+        return success();
+    }
+    if (key == qsl("inputCaretStyle")) {
+        const QString style = getVerifiedString(L, __func__, 2, "value");
+        if (style != qsl("glow") && style != qsl("plain")) {
+            return warnArgumentValue(L, __func__, qsl("inputCaretStyle must be \"glow\" or \"plain\", not \"%1\"").arg(style));
+        }
+        host.setInputCaretStyle(style);
+        return success();
+    }
     // A family or size asked for is one of the editor's own, so the editor stops following the display
     // font - unless it is the one in use already, so that a getConfig() table handed back changes nothing
     if (key == qsl("editorFont")) {
@@ -11654,6 +11682,33 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  const QByteArray effects = host.getConsoleEffects().toUtf8();
                  lua_pushlstring(L, effects.constData(), effects.size());
+             }},
+            {qsl("inputAtPrompt"),
+             [&]() {
+                 lua_pushboolean(L, host.getInputAtPrompt());
+             }},
+            {qsl("keepPrompts"),
+             [&]() {
+                 lua_pushboolean(L, host.getKeepPrompts());
+             }},
+            {qsl("inputCaretColor"),
+             [&]() {
+                 const QColor color = host.getInputCaretColor();
+                 lua_pushstring(L, color.isValid() ? color.name().toUtf8().constData() : "");
+             }},
+            {qsl("inputTextColor"),
+             [&]() {
+                 const QColor color = host.getInputTextColor();
+                 lua_pushstring(L, color.isValid() ? color.name().toUtf8().constData() : "");
+             }},
+            {qsl("promptMarkerColor"),
+             [&]() {
+                 const QColor color = host.getPromptMarkerColor();
+                 lua_pushstring(L, color.isValid() ? color.name().toUtf8().constData() : "");
+             }},
+            {qsl("inputCaretStyle"),
+             [&]() {
+                 lua_pushstring(L, host.getInputCaretStyle().toUtf8().constData());
              }},
             {qsl("announceIncomingText"),
              [&]() {

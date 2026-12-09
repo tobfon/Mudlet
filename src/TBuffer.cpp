@@ -7657,13 +7657,12 @@ bool TBuffer::silenceLine(const int lineNumber)
     return applyAttribute(QPoint(0, lineNumber), QPoint(lineLength, lineNumber), TChar::Silenced, true);
 }
 
-// With the input drawn in its own row (MUDLET_INLINE_INPUT), a game prompt is taken out of the
-// main console once its triggers have run, and comes back only in front of the next command sent
+// With input at the prompt, a game prompt is taken out of the main console once its triggers
+// have run, and comes back only in front of the next command sent
 void TBuffer::holdPromptLine()
 {
-    static const bool wanted = qEnvironmentVariableIntValue("MUDLET_INLINE_INPUT") == 1 && qEnvironmentVariable("MUDLET_KEEP_PROMPTS") != QLatin1String("1");
     const int line = mPreTriggerPassLineNumber;
-    if (!wanted || !mpModel || !mpHost || mpHost->mainConsoleModelOrNull() != mpModel || line < 0 || line >= promptBuffer.size() || !promptBuffer.at(line)
+    if (!mpHost || !mpHost->inputAtPromptActive() || mpHost->getKeepPrompts() || !mpModel || mpHost->mainConsoleModelOrNull() != mpModel || line < 0 || line >= promptBuffer.size() || !promptBuffer.at(line)
         || line >= static_cast<int>(buffer.size())) {
         return;
     }

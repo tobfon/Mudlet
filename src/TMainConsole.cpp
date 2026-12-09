@@ -515,6 +515,25 @@ void TMainConsole::setConsoleEffects(const QString&)
     mLowerPane->consoleEffectsChanged();
 }
 
+void TMainConsole::inputRowStyleChanged()
+{
+    for (TTextEdit* pPane : {mUpperPane, mLowerPane}) {
+        pPane->consoleEffectsChanged();
+        pPane->inlineInputChanged();
+    }
+}
+
+// MUDLET_INLINE_INPUT, when set, wins over the profile's choice
+void TMainConsole::setInputAtPrompt(const bool state)
+{
+    const int forced = TTextEdit::inlineInputForced();
+    applyInputAtPrompt(forced < 0 ? state : forced == 1);
+    inputRowStyleChanged();
+    for (TTextEdit* pPane : {mUpperPane, mLowerPane}) {
+        pPane->update();
+    }
+}
+
 std::optional<QSize> TMainConsole::getLabelSizeHint(const QString& name) const
 {
     QMap<QString, TLabel*>::const_iterator const it = mLabelMap.constFind(name);

@@ -765,22 +765,15 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         });
     }
 
-    if (mType == MainConsole && TTextEdit::inlineInputAsked()) {
-        // No foot row to search from: the search floats over the text, as the debug console's does
-        createFindBar();
-    } else if (mType == MainConsole) {
-        // All console control buttons should only be on MainConsole
-        layoutButtonLayer->addWidget(mpBufferSearchBox);
+    if (mType == MainConsole) {
+        // All console control buttons should only be on MainConsole; the search ones go first, when shown here
+        mpLayoutButtonLayer = layoutButtonLayer;
         // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse
-        auto* pShortcut_leaveSearch = new QShortcut(QKeySequence(Qt::Key_Escape), mpBufferSearchBox);
-        pShortcut_leaveSearch->setContext(Qt::WidgetShortcut);
-        connect(pShortcut_leaveSearch, &QShortcut::activated, this, [this]() {
+        mpShortcut_leaveSearch = new QShortcut(QKeySequence(Qt::Key_Escape), mpBufferSearchBox);
+        mpShortcut_leaveSearch->setContext(Qt::WidgetShortcut);
+        connect(mpShortcut_leaveSearch, &QShortcut::activated, this, [this]() {
             static_cast<TMainConsole*>(this)->focusActiveCommandLine();
         });
-        layoutButtonLayer->addWidget(mpBufferSearchUp);
-        layoutButtonLayer->addWidget(mpBufferSearchDown);
-    }
-    if (mType == MainConsole) {
         layoutButtonLayer->addWidget(timeStampButton);
         layoutButtonLayer->addWidget(replayButton);
         layoutButtonLayer->addWidget(logButton);
@@ -807,10 +800,8 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         footLayout->addWidget(commandSplitter);
         centralLayout->addWidget(mpFoot);
         restoreCommandSearchSettings();
-        if (TTextEdit::inlineInputAsked() && mpCommandLine) {
-            // Drawn at the prompt instead. The foot is kept shown, though no taller than nothing,
-            // as the command line in it still takes the keys
-            mpFoot->setFixedHeight(0);
+        if (mpCommandLine) {
+            // Cheap when the input is not drawn at the prompt: the panes then have no input row to repaint
             for (TTextEdit* pPane : {mUpperPane, mLowerPane}) {
                 connect(mpCommandLine, &QPlainTextEdit::textChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpCommandLine, &QPlainTextEdit::cursorPositionChanged, pPane, &TTextEdit::inlineInputChanged);
@@ -820,16 +811,9 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
                 connect(mpBufferSearchBox, &QLineEdit::cursorPositionChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpBufferSearchBox, &QLineEdit::selectionChanged, pPane, &TTextEdit::inlineInputChanged);
             }
-            // The find bar is drawn on the input row too: Up and Down step through the matches
-            if (!mpFindBar.isNull()) {
-                auto* pShortcut_up = new QShortcut(QKeySequence(Qt::Key_Up), mpFindBar);
-                pShortcut_up->setContext(Qt::WidgetWithChildrenShortcut);
-                connect(pShortcut_up, &QShortcut::activated, this, &TConsole::slot_searchBufferUp);
-                auto* pShortcut_down = new QShortcut(QKeySequence(Qt::Key_Down), mpFindBar);
-                pShortcut_down->setContext(Qt::WidgetWithChildrenShortcut);
-                connect(pShortcut_down, &QShortcut::activated, this, &TConsole::slot_searchBufferDown);
-            }
         }
+        const int forced = TTextEdit::inlineInputForced();
+        applyInputAtPrompt(forced < 0 ? mpHost->getInputAtPrompt() : forced == 1);
     } else {
         centralLayout->addWidget(layerCommandLine);
     }
@@ -1901,7 +1885,7 @@ int TConsole::footSeamHeightShown() const
 
 int TConsole::footHeight(const bool withSeam) const
 {
-    if (!mpCommandLine || mainCommandLinePlaced() || (mType == MainConsole && TTextEdit::inlineInputAsked())) {
+    if (!mpCommandLine || mainCommandLinePlaced() || (mType == MainConsole && mpHost->inputAtPromptActive())) {
         return 0;
     }
     return mpCommandLine->height() + (withSeam ? footSeamHeightShown() : 0);
@@ -2244,6 +2228,56 @@ void TConsole::createFindBar()
     pFindBar->hide();
 }
 
+// The main console's input drawn at the prompt, or in the foot row below the text. The command line stays
+// in the foot either way, as it still takes the keys, but with the input at the prompt the foot is no taller
+// than nothing and the search floats over the text, as the debug console's does.
+void TConsole::applyInputAtPrompt(const bool state)
+{
+    if (mType != MainConsole || !mpFoot || !mpLayoutButtonLayer) {
+        return;
+    }
+    mpHost->setInputAtPromptActive(state);
+    const std::initializer_list<QWidget*> searchWidgets{mpBufferSearchBox, mpBufferSearchUp, mpBufferSearchDown};
+    if (state && mpFindBar.isNull()) {
+        for (QWidget* pWidget : searchWidgets) {
+            mpLayoutButtonLayer->removeWidget(pWidget);
+        }
+        createFindBar();
+        // The find bar is drawn on the input row too: Up and Down step through the matches
+        auto* pShortcut_up = new QShortcut(QKeySequence(Qt::Key_Up), mpFindBar);
+        pShortcut_up->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_up, &QShortcut::activated, this, &TConsole::slot_searchBufferUp);
+        auto* pShortcut_down = new QShortcut(QKeySequence(Qt::Key_Down), mpFindBar);
+        pShortcut_down->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_down, &QShortcut::activated, this, &TConsole::slot_searchBufferDown);
+    } else if (!state && !mpFindBar.isNull()) {
+        int index = 0;
+        for (QWidget* pWidget : searchWidgets) {
+            mpFindBar->layout()->removeWidget(pWidget);
+            mpLayoutButtonLayer->insertWidget(index++, pWidget);
+        }
+        mpBufferSearchBox->setMaximumWidth(QWIDGETSIZE_MAX);
+        delete mpFindBar.data();
+    }
+    for (QWidget* pWidget : searchWidgets) {
+        pWidget->show();
+    }
+    // The find bar has its own Escape, and two on one key would leave neither working
+    mpShortcut_leaveSearch->setEnabled(!state);
+    if (state) {
+        mpFoot->setFixedHeight(0);
+    } else {
+        mpFoot->setMinimumHeight(0);
+        mpFoot->setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+    if (isVisible()) {
+        refresh();
+        if (mpCommandLine) {
+            mpCommandLine->setFocus();
+        }
+    }
+}
+
 // Not in a layout, so it must follow its corner by hand.
 void TConsole::positionFindBar()
 {
@@ -2251,7 +2285,7 @@ void TConsole::positionFindBar()
         return;
     }
     // Out of sight but still taking keys: the console draws the query itself
-    if (mType == MainConsole && TTextEdit::inlineInputAsked()) {
+    if (mType == MainConsole && mpHost->inputAtPromptActive()) {
         mpFindBar->move(-mpFindBar->width() - 100, -mpFindBar->height() - 100);
         return;
     }
@@ -2273,7 +2307,7 @@ void TConsole::positionFindBar()
 
 bool TConsole::inlineSearchActive() const
 {
-    return mType == MainConsole && TTextEdit::inlineInputAsked() && !mpFindBar.isNull() && mpFindBar->isVisible();
+    return mType == MainConsole && mpHost->inputAtPromptActive() && !mpFindBar.isNull() && mpFindBar->isVisible();
 }
 
 void TConsole::showSearchBar()

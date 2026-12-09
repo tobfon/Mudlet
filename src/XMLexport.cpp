@@ -582,6 +582,14 @@ void XMLexport::writeHost(Host* pHost, pugi::xml_node mudletPackage)
     host.append_attribute("playerRoomInnerDiameter") = QString::number(innerDiameterPercentage).toUtf8().constData();
     host.append_attribute("CompactInputLine") = pHost->getCompactInputLine() ? "yes" : "no";
     host.append_attribute("consoleEffects") = pHost->getConsoleEffects().toUtf8().constData();
+    host.append_attribute("inputAtPrompt") = pHost->getInputAtPrompt() ? "yes" : "no";
+    host.append_attribute("keepPrompts") = pHost->getKeepPrompts() ? "yes" : "no";
+    // Empty for the default colour
+    const auto colorName = [](const QColor& color) { return color.isValid() ? color.name().toUtf8() : QByteArray(); };
+    host.append_attribute("inputCaretColor") = colorName(pHost->getInputCaretColor()).constData();
+    host.append_attribute("inputTextColor") = colorName(pHost->getInputTextColor()).constData();
+    host.append_attribute("promptMarkerColor") = colorName(pHost->getPromptMarkerColor()).constData();
+    host.append_attribute("inputCaretStyle") = pHost->getInputCaretStyle().toUtf8().constData();
     host.append_attribute("CommandLineHistorySaveSize") = QString::number(pHost->getCommandLineHistorySaveSize()).toUtf8().constData();
 
     QString ignore;

@@ -12,6 +12,8 @@
 
 #include "TConsoleGpuView.h"
 
+#include "MudletApp.h"
+
 #include "utils.h"
 
 #include <QDebug>
@@ -277,10 +279,16 @@ void TConsoleGpuView::runBloom(QRhiCommandBuffer* cb, Stage& stage, int read, QR
     }
 }
 
-// The platform's own graphics API, or for testing another named by MUDLET_GPU_API
+// The platform's own graphics API unless another is chosen in the preferences; MUDLET_GPU_API overrides both
 QRhiWidget::Api TConsoleGpuView::chosenApi()
 {
-    const QByteArray api = qgetenv("MUDLET_GPU_API");
+    QByteArray api = qgetenv("MUDLET_GPU_API");
+    if (api.isEmpty()) {
+        api = MudletApp::getQSettings()->value(qsl("gpuConsoleApi")).toString().toLatin1();
+    }
+    if (api == "d3d11") {
+        return QRhiWidget::Api::Direct3D11;
+    }
     if (api == "metal") {
         return QRhiWidget::Api::Metal;
     }

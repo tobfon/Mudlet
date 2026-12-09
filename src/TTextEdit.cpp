@@ -1647,36 +1647,68 @@ void TTextEdit::consoleEffectsChanged()
 #if defined(INCLUDE_GPU_CONSOLE)
     if (mpGpuView) {
         mpGpuView->setEffects(consoleEffects());
+        mpGpuView->setCursorShader(cursorShader());
     }
 #endif
 }
 
-bool TTextEdit::inlineInputAsked()
+// Only the input drawn at the prompt has a caret for a cursor shader to draw; MUDLET_CURSOR_SHADER overrides the
+// profile's caret style for testing, "none" for no shader
+QString TTextEdit::cursorShader() const
 {
-    static const bool asked = qEnvironmentVariableIntValue("MUDLET_INLINE_INPUT") == 1;
-    return asked;
+    if (!inlineInputAsked()) {
+        return {};
+    }
+    if (qEnvironmentVariableIsSet("MUDLET_CURSOR_SHADER")) {
+        const QString cursor = qEnvironmentVariable("MUDLET_CURSOR_SHADER");
+        return cursor == QLatin1String("none") ? QString() : cursor;
+    }
+    return mpHost->getInputCaretStyle() == QLatin1String("plain") ? QString() : qsl("lantern-cursor");
 }
 
-QColor TTextEdit::inlineCaretColor()
+int TTextEdit::inlineInputForced()
 {
-    static const QColor color = [] {
-        const QColor fromEnv(qEnvironmentVariable("MUDLET_CURSOR_COLOR"));
-        return fromEnv.isValid() ? fromEnv : QColor(255, 176, 64);
-    }();
-    return color;
+    static const QByteArray forced = qgetenv("MUDLET_INLINE_INPUT");
+    return forced.isEmpty() ? -1 : forced == "1" ? 1 : 0;
 }
 
-QColor TTextEdit::inlineInputColor()
+bool TTextEdit::inlineInputAsked() const
 {
-    static const QColor color = [] {
-        const QColor fromEnv(qEnvironmentVariable("MUDLET_INPUT_COLOR"));
-        if (fromEnv.isValid()) {
-            return fromEnv;
-        }
-        const QColor caret = inlineCaretColor();
-        return QColor((caret.red() * 3 + 255 * 2) / 5, (caret.green() * 3 + 255 * 2) / 5, (caret.blue() * 3 + 255 * 2) / 5);
-    }();
-    return color;
+    return mpHost && mpHost->inputAtPromptActive();
+}
+
+// Each colour of the input row as drawn: the profile's, else the default
+QColor TTextEdit::inputCaretColorOf(const Host* pHost)
+{
+    const QColor chosen = pHost ? pHost->getInputCaretColor() : QColor();
+    return chosen.isValid() ? chosen : QColor(255, 176, 64);
+}
+
+// Unless chosen, the caret's colour lightened towards white
+QColor TTextEdit::inputTextColorOf(const Host* pHost)
+{
+    const QColor chosen = pHost ? pHost->getInputTextColor() : QColor();
+    if (chosen.isValid()) {
+        return chosen;
+    }
+    const QColor caret = inputCaretColorOf(pHost);
+    return QColor((caret.red() * 3 + 255 * 2) / 5, (caret.green() * 3 + 255 * 2) / 5, (caret.blue() * 3 + 255 * 2) / 5);
+}
+
+QColor TTextEdit::promptMarkerColorOf(const Host* pHost)
+{
+    const QColor chosen = pHost ? pHost->getPromptMarkerColor() : QColor();
+    return chosen.isValid() ? chosen : QColor(0x3c, 0xc8, 0xb4);
+}
+
+QColor TTextEdit::inlineCaretColor() const
+{
+    return inputCaretColorOf(mpHost);
+}
+
+QColor TTextEdit::inlineInputColor() const
+{
+    return inputTextColorOf(mpHost);
 }
 
 // Only the pane showing the end of the buffer has the prompt on it
@@ -1722,7 +1754,7 @@ void TTextEdit::paintInputChrome(QPainter& p, int row) const
     p.fillRect(QRectF(0, top, width(), hairline), rule);
 
     // The badge: a fat chevron pointing right, lit from above
-    static const QColor chevron(qEnvironmentVariable("MUDLET_PROMPT_CHEVRON", qsl("#3cc8b4")));
+    const QColor chevron = promptMarkerColorOf(mpHost);
     const QPoint cell = mInputBadgeCell.x() >= 0 ? mInputBadgeCell : QPoint(0, row);
     const qreal h = mFontHeight * 0.7;
     const qreal y = cell.y() * mFontHeight + (mFontHeight - h) / 2.0;
@@ -2324,11 +2356,7 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
                         },
                         Qt::QueuedConnection);
                 mpGpuView->setEffects(consoleEffects());
-                // Only the input drawn at the prompt has a caret for a cursor shader to draw
-                if (inlineInputAsked()) {
-                    const QString cursor = qEnvironmentVariable("MUDLET_CURSOR_SHADER", qsl("lantern-cursor"));
-                    mpGpuView->setCursorShader(cursor == QLatin1String("none") ? QString() : cursor);
-                }
+                mpGpuView->setCursorShader(cursorShader());
                 mpGpuView->setParent(this);
                 mpGpuView->setGeometry(rect());
                 mpGpuView->hide();

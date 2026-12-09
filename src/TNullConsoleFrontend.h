@@ -475,6 +475,8 @@ public:
     void setCompactInputLine(bool) override {}
     void setGpuConsole(bool) override {}
     void setConsoleEffects(const QString&) override {}
+    void inputRowStyleChanged() override {}
+    void setInputAtPrompt(bool) override {}
     void setCaretMode(bool) override {}
     std::optional<QPoint> mousePosition() const override { return mMousePosition; }
     bool hasKeyboardFocus() const override { return false; }

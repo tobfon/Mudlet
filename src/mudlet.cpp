@@ -1498,12 +1498,15 @@ void mudlet::init()
     setupUi(this);
     setUnifiedTitleAndToolBarOnMac(true);
     setContentsMargins(0, 0, 0, 0);
-    // Experimental: the whole window see-through, e.g. MUDLET_WINDOW_OPACITY=0.92
+    // The whole window see-through, as the preferences set it; MUDLET_WINDOW_OPACITY=0.92 overrides that
     {
         bool ok = false;
-        const double opacity = qEnvironmentVariable("MUDLET_WINDOW_OPACITY").toDouble(&ok);
-        if (ok && opacity > 0.2 && opacity < 1.0) {
-            setWindowOpacity(opacity);
+        double opacity = qEnvironmentVariable("MUDLET_WINDOW_OPACITY").toDouble(&ok);
+        if (!ok) {
+            opacity = MudletApp::getQSettings()->value(qsl("windowOpacity"), 1.0).toDouble(&ok);
+        }
+        if (ok) {
+            setWindowOpacity(std::clamp(opacity, scmMinimumWindowOpacity, 1.0));
         }
     }
     setAcceptDrops(true); // Enable drag and drop for profile tabs

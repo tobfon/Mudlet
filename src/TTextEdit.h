@@ -81,9 +81,14 @@ public:
     void backdropChanged();
     // The command line's text or caret changed, so the copy drawn at the prompt is stale
     void inlineInputChanged();
-    static bool inlineInputAsked();
-    static QColor inlineCaretColor();
-    static QColor inlineInputColor();
+    // MUDLET_INLINE_INPUT's answer, which outranks the profile when the main console is built: 1 on, 0 off, -1 not set
+    static int inlineInputForced();
+    bool inlineInputAsked() const;
+    QColor inlineCaretColor() const;
+    QColor inlineInputColor() const;
+    static QColor inputCaretColorOf(const Host* pHost);
+    static QColor inputTextColorOf(const Host* pHost);
+    static QColor promptMarkerColorOf(const Host* pHost);
     void stopDragScroll();
     // Records that the text of these buffer lines changed where it stands,
     // rather than the whole screen being untrustworthy. Unlike forceUpdate()
@@ -369,6 +374,7 @@ private:
     inline static int smGpuConsoleFailures = 0;
     bool gpuConsoleWanted() const;
     QStringList consoleEffects() const;
+    QString cursorShader() const;
     QImage renderWhatIsBehind(const QSize& pixels, qreal dpr) const;
     // What the GPU view shows through where the screen is see-through, painted only when it changes
     QImage mGpuBackdrop;

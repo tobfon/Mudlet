@@ -363,6 +363,14 @@ private:
     void retranslateConsoleGlow();
     void showGlowAmount();
     void updateGlowAvailability();
+    void buildInputAtPromptCard();
+    void retranslateInputAtPrompt();
+    void updateInputAtPromptControls();
+    void showInputRowColours();
+    void pickInputRowColour(QPushButton* pButton);
+    void buildWindowOpacityCard();
+    void retranslateWindowOpacity();
+    void showWindowOpacity();
     void buildDiscordSummaryCard();
     void updateDiscordSummary();
 #ifdef INCLUDE_MCPSERVER
@@ -612,6 +620,22 @@ private:
     QPointer<QSlider> mpSlider_glow;
     QPointer<QLabel> mpLabel_glowAmount;
     QPointer<QLabel> mpLabel_glowNote;
+    QPointer<QGroupBox> mpCard_inputAtPrompt;
+    QPointer<QCheckBox> mpCheckBox_inputAtPrompt;
+    QPointer<QCheckBox> mpCheckBox_keepPrompts;
+    QPointer<QLabel> mpLabel_caretStyle;
+    QPointer<QComboBox> mpComboBox_caretStyle;
+    QPointer<QLabel> mpLabel_inputRowColours;
+    QPointer<QPushButton> mpButton_caretColour;
+    QPointer<QPushButton> mpButton_inputTextColour;
+    QPointer<QPushButton> mpButton_promptMarkerColour;
+    QPointer<QPushButton> mpButton_inputRowColoursDefault;
+    QPointer<QLabel> mpLabel_gpuApi;
+    QPointer<QComboBox> mpComboBox_gpuApi;
+    QPointer<QGroupBox> mpCard_window;
+    QPointer<QLabel> mpLabel_windowOpacity;
+    QPointer<QSlider> mpSlider_windowOpacity;
+    QPointer<QLabel> mpLabel_windowOpacityAmount;
     QPointer<QGroupBox> mpCard_discord;
     QPointer<QPushButton> mpButton_discordSubpage;
     QPointer<QGroupBox> mpCard_securityStatus;

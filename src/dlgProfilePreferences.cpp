@@ -965,7 +965,8 @@ void dlgProfilePreferences::buildShell()
     addCardRow(pCard_theme, label_appearance, comboBox_appearance);
     auto* pCard_profileTabs = createCard(qsl("card_profileTabs"));
     moveIntoCard(pCard_profileTabs, {checkBox_showTabConnectionIndicators});
-    buildCategoryPage(scmCategory_appearance, {pCard_theme, groupBox_iconsAndToolbars, pCard_profileTabs});
+    buildWindowOpacityCard();
+    buildCategoryPage(scmCategory_appearance, {pCard_theme, groupBox_iconsAndToolbars, pCard_profileTabs, mpCard_window});
 
     // groupBox_doubleClick's two controls read better as one more display option than as a card
     moveIntoCard(groupBox_displayOptions, {doubleclick_ignore_label, doubleclick_ignore_lineedit, checkBox_enableOSC8Hyperlinks});
@@ -976,7 +977,8 @@ void dlgProfilePreferences::buildShell()
     buildCategoryPage(scmCategory_mainDisplay,
                       {groupBox_font, groupBox_displayColors, groupBox_borders, groupBox_wrapping, groupBox_consoleBuffer, groupBox_displayOptions, mpCard_consoleGlow});
 
-    buildCategoryPage(scmCategory_inputLine, {groupBox_input, groupBox_spellCheck});
+    buildInputAtPromptCard();
+    buildCategoryPage(scmCategory_inputLine, {groupBox_input, mpCard_inputAtPrompt, groupBox_spellCheck});
 
     moveIntoCard(groupBox_autoComplete, {checkBox_echoLuaErrors});
     buildCategoryPage(scmCategory_editor, {groupbox_codeEditorThemeSelection, groupBox_editorFont, groupBox_autoComplete, groupBox_editorDisplayOptions});
@@ -1339,6 +1341,10 @@ void dlgProfilePreferences::retranslateShell()
     cardTitles.append({qsl("card_accessibilityKeyboard"), tr("Keyboard")});
     //: Card title on the Main display settings page, above the slider for the glow around the game's text
     cardTitles.append({qsl("card_consoleGlow"), tr("Glow")});
+    //: Card title on the Input line settings page, above the option to type at the game's prompt instead of in a line below the text
+    cardTitles.append({qsl("card_inputAtPrompt"), tr("Typing at the prompt")});
+    //: Card title on the Appearance settings page, above the slider for how see-through Mudlet's window is
+    cardTitles.append({qsl("card_window"), tr("Window")});
 #ifdef INCLUDE_MCPSERVER
     //: Card title on the General settings page, above the row leading to the AI assistant settings. MCP is the name of the Model Context Protocol standard, leave it as-is.
     cardTitles.append({qsl("card_mcpAssistant"), tr("AI assistant access (MCP)")});
@@ -1407,6 +1413,8 @@ void dlgProfilePreferences::retranslateShell()
     setCardDescriptions();
     retranslateExperiments();
     retranslateConsoleGlow();
+    retranslateInputAtPrompt();
+    retranslateWindowOpacity();
 
     if (mpFrame_migrationBanner) {
         //: Title of the banner explaining that the settings dialog has been reorganised
@@ -1750,6 +1758,10 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({groupBox_debug, tr("special options, advanced, debug, developer")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the slider setting how strongly the game's text glows.
     synonyms.append({mpCard_consoleGlow.data(), tr("glow, bloom, halo, shine, neon, effects, GPU")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for typing at the game's prompt instead of in a separate line.
+    synonyms.append({mpCard_inputAtPrompt.data(), tr("inline, prompt, caret, cursor, command line, input box, pager, chevron")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how see-through Mudlet's window is.
+    synonyms.append({mpCard_window.data(), tr("transparent, transparency, see-through, translucent, opacity, window")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the unfinished features that can be switched on for a profile.
     synonyms.append({mpCard_experiments.data(), tr("experiment, experimental, beta, preview, unsupported, 3D map, renderer, GPU, graphics card, bloom, glow")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the toolbar's and the script editor's icons in gray instead of in color.
@@ -2192,6 +2204,32 @@ void dlgProfilePreferences::buildExperimentsCard()
         pCardLayout->addWidget(pDescription);
         mExperimentCheckBoxes.insert(key, pCheckBox);
     }
+#if defined(INCLUDE_GPU_CONSOLE)
+    // Under the GPU console's description: which graphics API draws it, for every profile
+    if (auto* pGpuDescription = mpCard_experiments->findChild<QLabel*>(qsl("checkBox_experiment.gpu-console_description")); pGpuDescription) {
+        mpLabel_gpuApi = new QLabel(mpCard_experiments);
+        mpComboBox_gpuApi = new QComboBox(mpCard_experiments);
+        mpComboBox_gpuApi->setObjectName(qsl("comboBox_gpuApi"));
+        mpComboBox_gpuApi->addItem(QString(), QString());
+#if defined(Q_OS_WIN)
+        mpComboBox_gpuApi->addItem(qsl("Direct3D 11"), qsl("d3d11"));
+        mpComboBox_gpuApi->addItem(qsl("Direct3D 12"), qsl("d3d12"));
+#elif defined(Q_OS_MACOS)
+        mpComboBox_gpuApi->addItem(qsl("Metal"), qsl("metal"));
+#endif
+#if !defined(Q_OS_MACOS)
+        mpComboBox_gpuApi->addItem(qsl("Vulkan"), qsl("vulkan"));
+#endif
+        mpComboBox_gpuApi->addItem(qsl("OpenGL"), qsl("opengl"));
+        mpLabel_gpuApi->setBuddy(mpComboBox_gpuApi);
+        auto* pRow = new QHBoxLayout();
+        pRow->setSpacing(8);
+        pRow->addWidget(mpLabel_gpuApi);
+        pRow->addWidget(mpComboBox_gpuApi);
+        pRow->addStretch(1);
+        pCardLayout->insertLayout(pCardLayout->indexOf(pGpuDescription) + 1, pRow);
+    }
+#endif
     // An experiment for a part this build leaves out has nothing to switch
     for (const auto& [key, pCheckBox] : std::as_const(mExperimentCheckBoxes).asKeyValueRange()) {
         const bool gpuConsole = key == qsl("experiment.gpu-console");
@@ -2329,6 +2367,188 @@ void dlgProfilePreferences::retranslateConsoleGlow()
     updateGlowAvailability();
 }
 
+void dlgProfilePreferences::buildInputAtPromptCard()
+{
+    mpCard_inputAtPrompt = createCard(qsl("card_inputAtPrompt"));
+    auto* pLayout = qobject_cast<QVBoxLayout*>(mpCard_inputAtPrompt->layout());
+    mpCheckBox_inputAtPrompt = new QCheckBox(mpCard_inputAtPrompt);
+    mpCheckBox_inputAtPrompt->setObjectName(qsl("checkBox_inputAtPrompt"));
+    pLayout->addWidget(mpCheckBox_inputAtPrompt);
+    mpCheckBox_keepPrompts = new QCheckBox(mpCard_inputAtPrompt);
+    mpCheckBox_keepPrompts->setObjectName(qsl("checkBox_keepPrompts"));
+    pLayout->addWidget(mpCheckBox_keepPrompts);
+
+    mpLabel_caretStyle = new QLabel(mpCard_inputAtPrompt);
+    mpComboBox_caretStyle = new QComboBox(mpCard_inputAtPrompt);
+    mpComboBox_caretStyle->setObjectName(qsl("comboBox_caretStyle"));
+    mpComboBox_caretStyle->addItem(QString(), qsl("glow"));
+    mpComboBox_caretStyle->addItem(QString(), qsl("plain"));
+    mpLabel_caretStyle->setBuddy(mpComboBox_caretStyle);
+    addCardRow(mpCard_inputAtPrompt, mpLabel_caretStyle, mpComboBox_caretStyle);
+
+    // A swatch each, applied as soon as it is picked, as the other colours on these pages are
+    mpLabel_inputRowColours = new QLabel(mpCard_inputAtPrompt);
+    auto* pColourRow = new QHBoxLayout();
+    pColourRow->setSpacing(8);
+    pColourRow->addWidget(mpLabel_inputRowColours);
+    for (QPointer<QPushButton>* ppButton : {&mpButton_caretColour, &mpButton_inputTextColour, &mpButton_promptMarkerColour}) {
+        *ppButton = new QPushButton(mpCard_inputAtPrompt);
+        QPushButton* pButton = *ppButton;
+        pColourRow->addWidget(pButton);
+        connect(pButton, &QAbstractButton::clicked, this, [this, pButton]() {
+            pickInputRowColour(pButton);
+        });
+    }
+    mpButton_caretColour->setObjectName(qsl("pushButton_inputCaretColor"));
+    mpButton_inputTextColour->setObjectName(qsl("pushButton_inputTextColor"));
+    mpButton_promptMarkerColour->setObjectName(qsl("pushButton_promptMarkerColor"));
+    mpButton_inputRowColoursDefault = new QPushButton(mpCard_inputAtPrompt);
+    mpButton_inputRowColoursDefault->setObjectName(qsl("pushButton_inputRowColorsDefault"));
+    pColourRow->addStretch(1);
+    pColourRow->addWidget(mpButton_inputRowColoursDefault);
+    pLayout->addLayout(pColourRow);
+    connect(mpButton_inputRowColoursDefault, &QAbstractButton::clicked, this, [this]() {
+        if (Host* pHost = mpHost; pHost) {
+            pHost->setInputRowColors(QColor(), QColor(), QColor());
+            showInputRowColours();
+        }
+    });
+    connect(mpCheckBox_inputAtPrompt, &QAbstractButton::toggled, this, &dlgProfilePreferences::updateInputAtPromptControls);
+}
+
+void dlgProfilePreferences::retranslateInputAtPrompt()
+{
+    if (!mpCard_inputAtPrompt) {
+        return;
+    }
+    //: Settings, Input line page, "Typing at the prompt" card: the checkbox switching the feature on
+    mpCheckBox_inputAtPrompt->setText(tr("Type at the game's prompt"));
+    //: Description line under the "Typing at the prompt" card title on the Input line settings page
+    setCardDescription(mpCard_inputAtPrompt,
+                       tr("What you type appears at the end of the game's text, after its prompt, instead of in a separate line below. "
+                          "Questions such as a pager's \"press Enter\" show there too, and answering one clears what you typed."));
+    //: Settings, Input line page, "Typing at the prompt" card: checkbox keeping each prompt in the game's text as well
+    mpCheckBox_keepPrompts->setText(tr("Keep prompts in the scrollback"));
+    mpCheckBox_keepPrompts->setToolTip(
+            //: Tooltip of the "Keep prompts in the scrollback" checkbox on the Input line settings page
+            tr("Off, a prompt moves into the input row while it waits and is printed again in front of the command you send. On, every prompt stays where the game sent it."));
+    //: Settings, Input line page, "Typing at the prompt" card: label of the choice of how the text cursor looks
+    mpLabel_caretStyle->setText(tr("Cursor:"));
+    //: Settings, Input line page, "Typing at the prompt" card: a text cursor with a soft glow, drawn by the GPU console
+    mpComboBox_caretStyle->setItemText(0, tr("Glowing (needs the GPU console)"));
+    //: Settings, Input line page, "Typing at the prompt" card: a plain text cursor
+    mpComboBox_caretStyle->setItemText(1, tr("Plain"));
+    //: Settings, Input line page, "Typing at the prompt" card: label in front of the three color buttons
+    mpLabel_inputRowColours->setText(tr("Colors:"));
+    //: Settings, Input line page, "Typing at the prompt" card: color button for the text cursor
+    mpButton_caretColour->setText(tr("Cursor"));
+    //: Settings, Input line page, "Typing at the prompt" card: color button for the text being typed
+    mpButton_inputTextColour->setText(tr("Typed text"));
+    //: Settings, Input line page, "Typing at the prompt" card: color button for the arrow that stands in for the prompt's ">"
+    mpButton_promptMarkerColour->setText(tr("Prompt arrow"));
+    //: Settings, Input line page, "Typing at the prompt" card: button putting the three colors back to their defaults
+    mpButton_inputRowColoursDefault->setText(tr("Default colors"));
+}
+
+// The other options only matter with typing at the prompt chosen
+void dlgProfilePreferences::updateInputAtPromptControls()
+{
+    if (!mpCheckBox_inputAtPrompt) {
+        return;
+    }
+    const bool on = mpCheckBox_inputAtPrompt->isChecked();
+    for (QWidget* pControl : std::initializer_list<QWidget*>{mpCheckBox_keepPrompts, mpLabel_caretStyle, mpComboBox_caretStyle, mpLabel_inputRowColours, mpButton_caretColour,
+                                                            mpButton_inputTextColour, mpButton_promptMarkerColour, mpButton_inputRowColoursDefault}) {
+        pControl->setEnabled(on);
+    }
+}
+
+void dlgProfilePreferences::showInputRowColours()
+{
+    Host* pHost = mpHost;
+    const std::array<std::pair<QPushButton*, QColor>, 3> swatches{{{mpButton_caretColour, TTextEdit::inputCaretColorOf(pHost)},
+                                                                   {mpButton_inputTextColour, TTextEdit::inputTextColorOf(pHost)},
+                                                                   {mpButton_promptMarkerColour, TTextEdit::promptMarkerColorOf(pHost)}}};
+    for (const auto& [pButton, colour] : swatches) {
+        if (!pButton) {
+            continue;
+        }
+        const int side = pButton->fontMetrics().height();
+        QPixmap swatch(side, side);
+        swatch.fill(colour);
+        pButton->setIcon(QIcon(swatch));
+    }
+}
+
+void dlgProfilePreferences::pickInputRowColour(QPushButton* pButton)
+{
+    Host* pHost = mpHost;
+    if (!pHost) {
+        return;
+    }
+    const QColor present = pButton == mpButton_caretColour ? TTextEdit::inputCaretColorOf(pHost)
+                         : pButton == mpButton_inputTextColour ? TTextEdit::inputTextColorOf(pHost)
+                                                               : TTextEdit::promptMarkerColorOf(pHost);
+    // The colour window runs an event loop of its own, in which the button or the whole dialog can go
+    const QPointer<dlgProfilePreferences> pSelf(this);
+    const QPointer<QPushButton> pClicked(pButton);
+    //: Generic pick color dialog title
+    const QColor colour = QColorDialog::getColor(present, this, tr("Pick color"));
+    if (!pSelf || !mpHost) {
+        return;
+    }
+    returnFromColourDialog(pClicked);
+    if (!colour.isValid()) {
+        return;
+    }
+    mpHost->setInputRowColors(pButton == mpButton_caretColour ? colour : mpHost->getInputCaretColor(),
+                              pButton == mpButton_inputTextColour ? colour : mpHost->getInputTextColor(),
+                              pButton == mpButton_promptMarkerColour ? colour : mpHost->getPromptMarkerColor());
+    showInputRowColours();
+}
+
+// Mudlet-wide: tenths of a percent are more than anyone can see, so whole percents from 30 to 100
+void dlgProfilePreferences::buildWindowOpacityCard()
+{
+    mpCard_window = createCard(qsl("card_window"));
+    mpLabel_windowOpacity = new QLabel(mpCard_window);
+    mpSlider_windowOpacity = new QSlider(Qt::Horizontal, mpCard_window);
+    mpSlider_windowOpacity->setObjectName(qsl("slider_windowOpacity"));
+    mpSlider_windowOpacity->setRange(qRound(mudlet::scmMinimumWindowOpacity * 100), 100);
+    mpSlider_windowOpacity->setPageStep(10);
+    mpLabel_windowOpacity->setBuddy(mpSlider_windowOpacity);
+    mpLabel_windowOpacityAmount = new QLabel(mpCard_window);
+    mpLabel_windowOpacityAmount->setMinimumWidth(mpLabel_windowOpacityAmount->fontMetrics().horizontalAdvance(qsl("0000%")));
+    auto* pRow = new QHBoxLayout();
+    pRow->setSpacing(8);
+    pRow->addWidget(mpLabel_windowOpacity);
+    pRow->addWidget(mpSlider_windowOpacity, 1);
+    pRow->addWidget(mpLabel_windowOpacityAmount);
+    qobject_cast<QVBoxLayout*>(mpCard_window->layout())->addLayout(pRow);
+    connect(mpSlider_windowOpacity, &QAbstractSlider::valueChanged, this, &dlgProfilePreferences::showWindowOpacity);
+}
+
+void dlgProfilePreferences::retranslateWindowOpacity()
+{
+    if (!mpCard_window) {
+        return;
+    }
+    //: Settings, Appearance page, Window card: label of the slider setting how opaque Mudlet's window is
+    mpLabel_windowOpacity->setText(tr("Opacity:"));
+    //: Description line under the "Window" card title on the Appearance settings page
+    setCardDescription(mpCard_window, tr("How much of what is behind Mudlet's window shows through it. Applies to every profile."));
+    showWindowOpacity();
+}
+
+void dlgProfilePreferences::showWindowOpacity()
+{
+    if (!mpSlider_windowOpacity) {
+        return;
+    }
+    //: Settings, Appearance page, Window card: how opaque Mudlet's window is, beside its slider; %1 is a whole number up to 100
+    mpLabel_windowOpacityAmount->setText(tr("%1%").arg(mpSlider_windowOpacity->value()));
+}
+
 // The glow is drawn by the GPU console alone, so the slider is only live while that is drawing
 void dlgProfilePreferences::updateGlowAvailability()
 {
@@ -2365,6 +2585,16 @@ void dlgProfilePreferences::retranslateExperiments()
 {
     //: Checkbox on the "Experiments (unsupported)" card of the Advanced settings page
     mpCheckBox_greyscaleIcons->setText(tr("Grayscale icons"));
+    if (mpComboBox_gpuApi) {
+        //: Settings, Advanced page, Experiments card: label of the choice of graphics API for the GPU console
+        mpLabel_gpuApi->setText(tr("Graphics API:"));
+        //: Settings, Advanced page, Experiments card: the graphics API the operating system normally uses
+        mpComboBox_gpuApi->setItemText(0, tr("Automatic"));
+        mpComboBox_gpuApi->setToolTip(
+                //: Tooltip of the "Graphics API" choice on the Experiments card of the Advanced settings page
+                tr("Which of the computer's graphics systems draws the GPU console. Try another if the console looks wrong or stays blank. "
+                   "Applies to every profile, after Mudlet is restarted."));
+    }
     if (auto* pDescription = mpCard_experiments->findChild<QLabel*>(qsl("checkBox_greyscaleIcons_description")); pDescription) {
         //: Description under the "Grayscale icons" checkbox on the "Experiments (unsupported)" card of the Advanced settings page
         pDescription->setText(tr("Draws the icons on Mudlet's toolbar and in the script editor in gray only, without the colors of the pictures they replaced. Applies to every profile."));
@@ -4946,6 +5176,7 @@ void dlgProfilePreferences::disableHostDetails()
         pCheckBox->setEnabled(false);
     }
     mpCard_consoleGlow->setEnabled(false);
+    mpCard_inputAtPrompt->setEnabled(false);
     label_networkPacketTimeout->setEnabled(false);
     doubleSpinBox_networkPacketTimeout->setEnabled(false);
 
@@ -5076,6 +5307,7 @@ void dlgProfilePreferences::enableHostDetails()
         pCheckBox->setEnabled(true);
     }
     mpCard_consoleGlow->setEnabled(true);
+    mpCard_inputAtPrompt->setEnabled(true);
     label_networkPacketTimeout->setEnabled(true);
     doubleSpinBox_networkPacketTimeout->setEnabled(true);
 
@@ -5100,6 +5332,14 @@ void dlgProfilePreferences::populateApplicationSettings()
     checkBox_reportMapIssuesOnScreen->setChecked(TMap::smShowMapAuditErrors);
     comboBox_showIconsOnMenus->setCurrentIndex(comboBox_showIconsOnMenus->findData(QVariant::fromValue(pMudlet->mShowIconsOnMenuCheckedState)));
     mpCheckBox_greyscaleIcons->setChecked(!pMudlet->colouredIcons());
+    {
+        QSettings* settings = MudletApp::getQSettings();
+        mpSlider_windowOpacity->setValue(qRound(settings->value(qsl("windowOpacity"), 1.0).toDouble() * 100));
+        showWindowOpacity();
+        if (mpComboBox_gpuApi) {
+            mpComboBox_gpuApi->setCurrentIndex(std::max(0, mpComboBox_gpuApi->findData(settings->value(qsl("gpuConsoleApi")).toString())));
+        }
+    }
 
     MainIconSize->setValue(pMudlet->mToolbarIconSize);
     TEFolderIconSize->setValue(pMudlet->mEditorTreeWidgetIconSize);
@@ -5957,6 +6197,11 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     mpSlider_glow->setValue(qRound(bloomAmountIn(pHost->getConsoleEffects()) * 10.0));
     showGlowAmount();
     updateGlowAvailability();
+    mpCheckBox_inputAtPrompt->setChecked(pHost->getInputAtPrompt());
+    mpCheckBox_keepPrompts->setChecked(pHost->getKeepPrompts());
+    mpComboBox_caretStyle->setCurrentIndex(std::max(0, mpComboBox_caretStyle->findData(pHost->getInputCaretStyle())));
+    showInputRowColours();
+    updateInputAtPromptControls();
     checkBox_allowServerToRedefineColors->setChecked(pHost->getMayRedefineColors());
     doubleSpinBox_networkPacketTimeout->setValue(pHost->mTelnet.getPostingTimeout() / 1000.0);
     {
@@ -6446,6 +6691,9 @@ void dlgProfilePreferences::clearHostDetails()
         }
     }
     mpSlider_glow->setValue(0);
+    mpCheckBox_inputAtPrompt->setChecked(false);
+    mpCheckBox_keepPrompts->setChecked(false);
+    mpComboBox_caretStyle->setCurrentIndex(0);
     checkBox_announceIncomingText->setChecked(false);
     checkBox_advertiseScreenReader->setChecked(false);
     checkBox_accessibleLabels->setChecked(false);
@@ -8422,6 +8670,15 @@ void dlgProfilePreferences::applyAll()
         if (mSnapshot.dirty(mpSlider_glow)) {
             pHost->setConsoleEffects(withBloomAmount(pHost->getConsoleEffects(), mpSlider_glow->value() / 10.0));
         }
+        if (mSnapshot.dirty(mpCheckBox_inputAtPrompt)) {
+            pHost->setInputAtPrompt(mpCheckBox_inputAtPrompt->isChecked());
+        }
+        if (mSnapshot.dirty(mpCheckBox_keepPrompts)) {
+            pHost->setKeepPrompts(mpCheckBox_keepPrompts->isChecked());
+        }
+        if (mSnapshot.dirty(mpComboBox_caretStyle)) {
+            pHost->setInputCaretStyle(mpComboBox_caretStyle->currentData().toString());
+        }
         if (mSnapshot.dirty(comboBox_caretModeKey)) {
             pHost->mCaretShortcut = static_cast<Host::CaretShortcut>(comboBox_caretModeKey->currentIndex());
         }
@@ -8538,6 +8795,14 @@ void dlgProfilePreferences::applyAll()
     }
     if (mSnapshot.dirty(mpCheckBox_greyscaleIcons)) {
         pMudlet->setColouredIcons(!mpCheckBox_greyscaleIcons->isChecked());
+    }
+    if (mSnapshot.dirty(mpSlider_windowOpacity)) {
+        const double opacity = mpSlider_windowOpacity->value() / 100.0;
+        MudletApp::getQSettings()->setValue(qsl("windowOpacity"), opacity);
+        pMudlet->setWindowOpacity(opacity);
+    }
+    if (mpComboBox_gpuApi && mSnapshot.dirty(mpComboBox_gpuApi)) {
+        MudletApp::getQSettings()->setValue(qsl("gpuConsoleApi"), mpComboBox_gpuApi->currentData().toString());
     }
     if (mSnapshot.dirty(comboBox_appearance)) {
         pMudlet->setAppearance(static_cast<enums::Appearance>(comboBox_appearance->currentIndex()));
