@@ -58,6 +58,8 @@
 #include <functional>
 // Defined with Lua's setBackgroundDim() in TLuaInterpreter.cpp
 extern std::function<void(const QString&, double)> gSetBackgroundDimHook;
+// Defined with Lua's setConsoleEffects() in TLuaInterpreter.cpp
+extern std::function<void(const QStringList&)> gSetConsoleEffectsHook;
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #ifdef INCLUDE_MCPSERVER
@@ -1531,6 +1533,15 @@ void mudlet::init()
 #endif
         }
     };
+#if defined(INCLUDE_GPU_CONSOLE)
+    gSetConsoleEffectsHook = [](const QStringList& names) {
+        for (QWidget* pWidget : QApplication::allWidgets()) {
+            if (auto* pView = qobject_cast<TConsoleGpuView*>(pWidget)) {
+                pView->setEffects(names);
+            }
+        }
+    };
+#endif
     setAcceptDrops(true); // Enable drag and drop for profile tabs
     menuGames->setToolTipsVisible(true);
     menuEditor->setToolTipsVisible(true);

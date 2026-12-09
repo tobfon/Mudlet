@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace {
 QShader loadShader(const QString& name)
@@ -38,17 +39,35 @@ QString readText(const QString& name)
     return file.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
-// A Ghostty custom shader, from MUDLET_CURSOR_SHADER or the built-in lantern cursor, wrapped in
-// Ghostty's uniforms and baked for whichever graphics API is in use. Invalid when there is none.
-QShader bakeCursorShader()
+// A built-in shader's name, or else a path to a Ghostty shader
+QString shaderPath(const QString& name)
 {
-    const QString path = qEnvironmentVariable("MUDLET_CURSOR_SHADER");
-    if (path == QLatin1String("none")) {
-        return {};
+    static const QStringList builtIn{QStringLiteral("bloom"), QStringLiteral("phosphor"), QStringLiteral("lantern-cursor")};
+    return builtIn.contains(name) ? QStringLiteral(":/gpuconsole/shaders/ghostty/%1.glsl").arg(name) : name;
+}
+
+std::unique_ptr<QRhiGraphicsPipeline> makePipeline(QRhi* rhi, const QShader& vertex, const QShader& fragment, QRhiShaderResourceBindings* bindings,
+                                                   QRhiRenderPassDescriptor* pass, int samples)
+{
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline(rhi->newGraphicsPipeline());
+    pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertex}, {QRhiShaderStage::Fragment, fragment}});
+    pipeline->setVertexInputLayout({});
+    pipeline->setSampleCount(samples);
+    pipeline->setShaderResourceBindings(bindings);
+    pipeline->setRenderPassDescriptor(pass);
+    if (!pipeline->create()) {
+        pipeline.reset();
     }
-    QString body = readText(path.isEmpty() ? QStringLiteral(":/gpuconsole/shaders/ghostty/lantern-cursor.glsl") : path);
+    return pipeline;
+}
+
+// A Ghostty custom shader wrapped in Ghostty's uniforms and baked for whichever graphics API is in
+// use. Invalid when it cannot be read or does not compile.
+QShader bakeGhosttyShader(const QString& path, float amount = 1.0f)
+{
+    QString body = readText(path);
     if (body.isEmpty()) {
-        qWarning() << "TConsoleGpuView: no cursor shader at" << path;
+        qWarning() << "TConsoleGpuView: no shader at" << path;
         return {};
     }
     // Settings a shader can carry for a platform: Y_UP comes from the API in use, Windows does
@@ -57,7 +76,9 @@ QShader bakeCursorShader()
     body.replace(QRegularExpression(QStringLiteral(R"(const\s+bool\s+DISPLAY_P3\s*=\s*true)")), QStringLiteral("const bool DISPLAY_P3 = false"));
     body.replace(QRegularExpression(QStringLiteral(R"(const\s+float\s+NEWLINE_COLUMNS\s*=\s*[0-9.]+)")), QStringLiteral("const float NEWLINE_COLUMNS = 40.0"));
     body.replace(QRegularExpression(QStringLiteral(R"(const\s+float\s+GLOW_RADIUS\s*=\s*[0-9.]+)")), QStringLiteral("const float GLOW_RADIUS = 0.5"));
-    const QString source = readText(QStringLiteral(":/gpuconsole/shaders/ghostty/ghostty_head.glsl")) + body
+    // How strong an effect is, from "bloom:0.6"; the built-in effects scale with it
+    const QString strength = QStringLiteral("const float MUDLET_AMOUNT = %1;\n").arg(double(amount), 0, 'f', 3);
+    const QString source = readText(QStringLiteral(":/gpuconsole/shaders/ghostty/ghostty_head.glsl")) + strength + body
                            + readText(QStringLiteral(":/gpuconsole/shaders/ghostty/ghostty_tail.glsl"));
     QShaderBaker baker;
     baker.setSourceString(source.toUtf8(), QShader::FragmentStage);
@@ -68,8 +89,10 @@ QShader bakeCursorShader()
                                {QShader::MslShader, QShaderVersion(12)}});
     baker.setGeneratedShaderVariants({QShader::StandardShader});
     QShader shader = baker.bake();
-    if (!shader.isValid()) {
-        qWarning().noquote() << "TConsoleGpuView: the cursor shader did not compile:" << baker.errorMessage();
+    // A shader that fails for one graphics API is left out, so it cannot work on some machines only
+    if (!shader.isValid() || !baker.errorMessage().isEmpty()) {
+        qWarning().noquote() << "TConsoleGpuView:" << path << "did not compile:" << baker.errorMessage();
+        return {};
     }
     return shader;
 }
@@ -108,6 +131,76 @@ TConsoleGpuView::TConsoleGpuView(QWidget* parent)
         }
         if (mBackdropSource.isNull()) {
             qWarning().noquote() << "TConsoleGpuView: could not load the console image" << path;
+        }
+    }
+    // Effects over the text, e.g. MUDLET_CONSOLE_EFFECTS=bloom,phosphor
+    mEffectNames = qEnvironmentVariable("MUDLET_CONSOLE_EFFECTS").split(QLatin1Char(','), Qt::SkipEmptyParts);
+}
+
+void TConsoleGpuView::setEffects(const QStringList& names)
+{
+    mEffectNames = names;
+    mStagesBaked = false;
+    mStagePipelinesBuilt = false;
+    update();
+}
+
+// The effects in order, then the cursor from MUDLET_CURSOR_SHADER or the built-in lantern
+void TConsoleGpuView::bakeStages()
+{
+    mStagesBaked = true;
+    mStagePipelinesBuilt = false;
+    mStages.clear();
+    for (const QString& entry : std::as_const(mEffectNames)) {
+        // "bloom:0.6": a name or path, then how strong; a drive letter's colon is part of the path
+        QString name = entry.trimmed();
+        float amount = 1.0f;
+        if (const int colon = name.lastIndexOf(QLatin1Char(':')); colon > 1) {
+            bool ok = false;
+            const float value = name.mid(colon + 1).toFloat(&ok);
+            if (ok) {
+                amount = std::max(0.0f, value);
+                name.truncate(colon);
+            }
+        }
+        if (amount == 0.0f) {
+            continue;
+        }
+        Stage stage;
+        stage.shader = bakeGhosttyShader(shaderPath(name), amount);
+        if (stage.shader.isValid()) {
+            mStages.push_back(std::move(stage));
+        }
+    }
+    const QString cursor = qEnvironmentVariable("MUDLET_CURSOR_SHADER");
+    if (cursor != QLatin1String("none")) {
+        Stage stage;
+        stage.shader = bakeGhosttyShader(cursor.isEmpty() ? shaderPath(QStringLiteral("lantern-cursor")) : cursor);
+        stage.cursor = true;
+        if (stage.shader.isValid()) {
+            mStages.push_back(std::move(stage));
+        }
+    }
+}
+
+// Every stage but the last draws into an offscreen texture, the last onto the widget
+void TConsoleGpuView::buildStagePipelines()
+{
+    mStagePipelinesBuilt = true;
+    const QShader vertex = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb"));
+    // A stage whose pipeline cannot be made is left out, and the rest made again: which one is last may change
+    for (bool failed = true; failed;) {
+        failed = false;
+        for (size_t i = 0; i < mStages.size(); ++i) {
+            Stage& stage = mStages[i];
+            const bool last = i + 1 == mStages.size();
+            stage.pipeline = makePipeline(rhi(), vertex, stage.shader, mStageBindings[stage.cursor ? 0 : 1][0].get(),
+                                          last ? renderTarget()->renderPassDescriptor() : mChainRp[0].get(), last ? sampleCount() : 1);
+            failed = failed || !stage.pipeline;
+        }
+        if (failed) {
+            qWarning() << "TConsoleGpuView: an effect could not be set up and is left out";
+            mStages.erase(std::remove_if(mStages.begin(), mStages.end(), [](const Stage& stage) { return !stage.pipeline; }), mStages.end());
         }
     }
 }
@@ -151,30 +244,49 @@ void TConsoleGpuView::setCursor(const QRectF& rect, const QColor& color, const Q
     mCursorTextColor = textColor;
     mForeground = foreground;
     mBackground = background;
-    if (mCursorShader.isValid()) {
+    if (!mStages.empty()) {
         update();
     }
 }
 
+// The two textures the stages pass the frame between, with smaller copies for the effects' glow
 void TConsoleGpuView::ensureOffscreen(const QSize& size)
 {
-    if (mTextTex && mTextTex->pixelSize() == size) {
+    if (mChainTex[0] && mChainTex[0]->pixelSize() == size) {
         return;
     }
-    mTextRt.reset();
-    mTextTex.reset(rhi()->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
-    mTextTex->create();
-    mTextRt.reset(rhi()->newTextureRenderTarget({mTextTex.get()}));
-    mTextRp.reset(mTextRt->newCompatibleRenderPassDescriptor());
-    mTextRt->setRenderPassDescriptor(mTextRp.get());
-    mTextRt->create();
-    mCursorBindings.reset(rhi()->newShaderResourceBindings());
-    mCursorBindings->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage, mCursorUniforms.get()),
-                                  QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, mTextTex.get(), mSampler.get())});
-    mCursorBindings->create();
-    // Both depend on the render pass and bindings just replaced
+    if (!mCursorUniforms) {
+        mCursorUniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, csmCursorUniformSize));
+        mCursorUniforms->create();
+        mEffectUniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, csmCursorUniformSize));
+        mEffectUniforms->create();
+        mChainSampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+        mChainSampler->create();
+    }
+    for (int i = 0; i < 2; ++i) {
+        mChainRt[i].reset();
+        mChainTex[i].reset(rhi()->newTexture(QRhiTexture::RGBA8, size, 1,
+                                             QRhiTexture::RenderTarget | QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+        mChainTex[i]->create();
+        mChainRt[i].reset(rhi()->newTextureRenderTarget({mChainTex[i].get()}));
+        mChainRp[i].reset(mChainRt[i]->newCompatibleRenderPassDescriptor());
+        mChainRt[i]->setRenderPassDescriptor(mChainRp[i].get());
+        mChainRt[i]->create();
+    }
+    for (int effect = 0; effect < 2; ++effect) {
+        for (int read = 0; read < 2; ++read) {
+            auto& bindings = mStageBindings[effect][read];
+            bindings.reset(rhi()->newShaderResourceBindings());
+            bindings->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage,
+                                                                            effect ? mEffectUniforms.get() : mCursorUniforms.get()),
+                                   QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, mChainTex[read].get(),
+                                                                             mChainSampler.get())});
+            bindings->create();
+        }
+    }
+    // They depend on the render passes and bindings just replaced
     mOffscreenPipeline.reset();
-    mCursorPipeline.reset();
+    mStagePipelinesBuilt = false;
 }
 
 TConsoleGpuView::~TConsoleGpuView() = default;
@@ -294,34 +406,9 @@ void TConsoleGpuView::initialize(QRhiCommandBuffer*)
     }
     const QShader vertex = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb"));
     const QShader present = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.frag.qsb"));
-    auto makePipeline = [&](const QShader& fragment, QRhiShaderResourceBindings* bindings, QRhiRenderPassDescriptor* pass, int samples) {
-        std::unique_ptr<QRhiGraphicsPipeline> pipeline(rhi()->newGraphicsPipeline());
-        pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertex}, {QRhiShaderStage::Fragment, fragment}});
-        pipeline->setVertexInputLayout({});
-        pipeline->setSampleCount(samples);
-        pipeline->setShaderResourceBindings(bindings);
-        pipeline->setRenderPassDescriptor(pass);
-        pipeline->create();
-        return pipeline;
-    };
     // The widget's render pass can be a new one after a resize
-    mPipeline = makePipeline(present, mBindings.get(), renderTarget()->renderPassDescriptor(), sampleCount());
-
-    if (!mCursorShaderTried) {
-        mCursorShaderTried = true;
-        mCursorShader = bakeCursorShader();
-        if (mCursorShader.isValid()) {
-            mCursorUniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, csmCursorUniformSize));
-            mCursorUniforms->create();
-        }
-    }
-    if (mCursorShader.isValid()) {
-        ensureOffscreen(renderTarget()->pixelSize());
-        if (!mOffscreenPipeline) {
-            mOffscreenPipeline = makePipeline(present, mBindings.get(), mTextRp.get(), 1);
-        }
-        mCursorPipeline = makePipeline(mCursorShader, mCursorBindings.get(), renderTarget()->renderPassDescriptor(), sampleCount());
-    }
+    mPipeline = makePipeline(rhi(), vertex, present, mBindings.get(), renderTarget()->renderPassDescriptor(), sampleCount());
+    mStagePipelinesBuilt = false;
 }
 
 void TConsoleGpuView::render(QRhiCommandBuffer* cb)
@@ -394,7 +481,21 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
                                 mBackdrop ? 1.0f : 0.0f, mBackdropDim, 0.0f, 0.0f};
     batch->updateDynamicBuffer(mUniforms.get(), 0, sizeof(uniforms), uniforms);
     const QRhiViewport viewport(0, 0, float(target.width()), float(target.height()));
-    if (!mCursorPipeline || !mOffscreenPipeline) {
+    if (!mStagesBaked) {
+        bakeStages();
+    }
+    if (!mStages.empty()) {
+        ensureOffscreen(target);
+        if (!mOffscreenPipeline) {
+            mOffscreenPipeline = makePipeline(rhi(), loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb")),
+                                              loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.frag.qsb")), mBindings.get(),
+                                              mChainRp[0].get(), 1);
+        }
+        if (!mStagePipelinesBuilt) {
+            buildStagePipelines();
+        }
+    }
+    if (mStages.empty()) {
         cb->beginPass(renderTarget(), mClearColor, {1.0f, 0}, batch);
         cb->setGraphicsPipeline(mPipeline.get());
         cb->setViewport(viewport);
@@ -404,8 +505,8 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
         return;
     }
 
-    // The frame into the offscreen texture, then the cursor shader over it onto the widget
-    cb->beginPass(mTextRt.get(), mClearColor, {1.0f, 0}, batch);
+    // The frame into the first offscreen texture, then each stage over it in turn
+    cb->beginPass(mChainRt[0].get(), mClearColor, {1.0f, 0}, batch);
     cb->setGraphicsPipeline(mOffscreenPipeline.get());
     cb->setViewport(viewport);
     cb->setShaderResources();
@@ -432,17 +533,35 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
     cursor[32] = t;
     cursor[33] = mChangeTime;
     cursor[34] = mFocusTime;
-    // visible, focused, block style, effects on
+    // visible, focused, block style, effects on; an effect is always on
     const qint32 flags[4] = {mCurrent[2] > 0 ? 1 : 0, mFocused ? 1 : 0, 0, mCurrent[2] > 0 ? 1 : 0};
-    QRhiResourceUpdateBatch* cursorBatch = rhi()->nextResourceUpdateBatch();
-    cursorBatch->updateDynamicBuffer(mCursorUniforms.get(), 0, sizeof(cursor), cursor);
-    cursorBatch->updateDynamicBuffer(mCursorUniforms.get(), sizeof(cursor), sizeof(flags), flags);
-    cb->beginPass(renderTarget(), mClearColor, {1.0f, 0}, cursorBatch);
-    cb->setGraphicsPipeline(mCursorPipeline.get());
-    cb->setViewport(viewport);
-    cb->setShaderResources();
-    cb->draw(3);
-    cb->endPass();
+    const qint32 effectFlags[4] = {flags[0], flags[1], flags[2], 1};
+    QRhiResourceUpdateBatch* stageBatch = rhi()->nextResourceUpdateBatch();
+    stageBatch->updateDynamicBuffer(mCursorUniforms.get(), 0, sizeof(cursor), cursor);
+    stageBatch->updateDynamicBuffer(mCursorUniforms.get(), sizeof(cursor), sizeof(flags), flags);
+    stageBatch->updateDynamicBuffer(mEffectUniforms.get(), 0, sizeof(cursor), cursor);
+    stageBatch->updateDynamicBuffer(mEffectUniforms.get(), sizeof(cursor), sizeof(effectFlags), effectFlags);
+    int read = 0;
+    for (size_t i = 0; i < mStages.size(); ++i) {
+        const Stage& stage = mStages[i];
+        const bool last = i + 1 == mStages.size();
+        if (!stage.cursor) {
+            // the smaller copies an effect reads its glow from
+            if (!stageBatch) {
+                stageBatch = rhi()->nextResourceUpdateBatch();
+            }
+            stageBatch->generateMips(mChainTex[read].get());
+        }
+        QRhiRenderTarget* into = last ? renderTarget() : static_cast<QRhiRenderTarget*>(mChainRt[1 - read].get());
+        cb->beginPass(into, mClearColor, {1.0f, 0}, stageBatch);
+        stageBatch = nullptr;
+        cb->setGraphicsPipeline(stage.pipeline.get());
+        cb->setViewport(viewport);
+        cb->setShaderResources(mStageBindings[stage.cursor ? 0 : 1][read].get());
+        cb->draw(3);
+        cb->endPass();
+        read = 1 - read;
+    }
     if (t - mChangeTime < csmAnimating || t - mFocusTime < csmAnimating) {
         update();
     }
@@ -450,15 +569,21 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
 
 void TConsoleGpuView::releaseResources()
 {
-    mCursorPipeline.reset();
+    mStages.clear();
     mOffscreenPipeline.reset();
-    mCursorBindings.reset();
-    mTextRt.reset();
-    mTextRp.reset();
-    mTextTex.reset();
+    for (int i = 0; i < 2; ++i) {
+        mStageBindings[0][i].reset();
+        mStageBindings[1][i].reset();
+        mChainRt[i].reset();
+        mChainRp[i].reset();
+        mChainTex[i].reset();
+    }
     mCursorUniforms.reset();
+    mEffectUniforms.reset();
+    mChainSampler.reset();
     // Baked again with the next QRhi, which may be another API
-    mCursorShaderTried = false;
+    mStagesBaked = false;
+    mStagePipelinesBuilt = false;
     mPipeline.reset();
     mBindings.reset();
     mRing.reset();

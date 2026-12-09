@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QRhiWidget>
+#include <QStringList>
 #include <rhi/qshader.h>
 
 #include <memory>
@@ -64,6 +65,9 @@ public:
         mBackdropDim = dim;
         update();
     }
+    // Effects run over the text in this order: "bloom", "phosphor" or a Ghostty shader's path, each
+    // optionally with a strength after a colon ("bloom:0.6")
+    void setEffects(const QStringList& names);
 
 protected:
     void initialize(QRhiCommandBuffer* cb) override;
@@ -85,6 +89,8 @@ private:
     void queueRows(const QImage& source, int sourceRow, int ringRow, int rows);
     void bindRing();
     void ensureOffscreen(const QSize& size);
+    void bakeStages();
+    void buildStagePipelines();
     void prepareBackdrop(const QSize& size, QRhiResourceUpdateBatch* batch);
     float now() const { return float(mClock.nsecsElapsed() / 1e9); }
 
@@ -115,10 +121,19 @@ private:
     std::unique_ptr<QRhiShaderResourceBindings> mBindings;
     std::unique_ptr<QRhiGraphicsPipeline> mPipeline;
 
-    // A Ghostty cursor shader runs over the frame: the frame goes to mTextTex first.
+    // Ghostty shaders run over the frame in turn, the effects and then the cursor: the frame goes
+    // to an offscreen texture first, each stage reads one and writes the other, the last the widget.
     // Rectangles as Ghostty takes them: x, bottom y (y down), width, height.
-    QShader mCursorShader;
-    bool mCursorShaderTried = false;
+    struct Stage
+    {
+        QShader shader;
+        bool cursor = false;
+        std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+    };
+    std::vector<Stage> mStages;
+    bool mStagesBaked = false;
+    bool mStagePipelinesBuilt = false;
+    QStringList mEffectNames;
     float mCurrent[4] = {0, 0, 0, 0};
     float mPrevious[4] = {0, 0, 0, 0};
     float mChangeTime = -100.0f;
@@ -129,13 +144,17 @@ private:
     QColor mForeground;
     QColor mBackground;
     QElapsedTimer mClock;
-    std::unique_ptr<QRhiTexture> mTextTex;
-    std::unique_ptr<QRhiTextureRenderTarget> mTextRt;
-    std::unique_ptr<QRhiRenderPassDescriptor> mTextRp;
+    std::unique_ptr<QRhiTexture> mChainTex[2];
+    std::unique_ptr<QRhiTextureRenderTarget> mChainRt[2];
+    std::unique_ptr<QRhiRenderPassDescriptor> mChainRp[2];
     std::unique_ptr<QRhiGraphicsPipeline> mOffscreenPipeline;
+    // Smooth, with the smaller copies an effect reads its glow from
+    std::unique_ptr<QRhiSampler> mChainSampler;
+    // The same Ghostty values; the effects' copy has its effects flag always on
     std::unique_ptr<QRhiBuffer> mCursorUniforms;
-    std::unique_ptr<QRhiShaderResourceBindings> mCursorBindings;
-    std::unique_ptr<QRhiGraphicsPipeline> mCursorPipeline;
+    std::unique_ptr<QRhiBuffer> mEffectUniforms;
+    // [the cursor's buffer or the effects'][the texture read]
+    std::unique_ptr<QRhiShaderResourceBindings> mStageBindings[2][2];
 };
 
 #endif // MUDLET_TCONSOLEGPUVIEW_H

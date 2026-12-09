@@ -7630,6 +7630,21 @@ static int setBackgroundDim(lua_State* L)
     return 1;
 }
 
+// Experimental: setConsoleEffects("bloom:0.6,phosphor"), effects over the GPU console's text in that
+// order: built-in names or paths to Ghostty shaders, each with an optional strength; "" for none.
+// Filled in by the main window.
+std::function<void(const QStringList&)> gSetConsoleEffectsHook;
+
+static int setConsoleEffects(lua_State* L)
+{
+    const QStringList names = QString::fromUtf8(luaL_optstring(L, 1, "")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (gSetConsoleEffectsHook) {
+        gSetConsoleEffectsHook(names);
+    }
+    lua_pushboolean(L, gSetConsoleEffectsHook != nullptr);
+    return 1;
+}
+
 // No documentation available in wiki - internal function
 // This function initializes the main Lua Session interpreter.
 // on initialization of a new session *or* in case of an interpreter reset by the user.
@@ -7740,6 +7755,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "rearmLazyGlobals", TLuaInterpreter::rearmLazyGlobals);
     lua_register(pGlobalLua, "deleteLine", TLuaInterpreter::deleteLine);
     lua_register(pGlobalLua, "setBackgroundDim", setBackgroundDim);
+    lua_register(pGlobalLua, "setConsoleEffects", setConsoleEffects);
     lua_register(pGlobalLua, "copy", TLuaInterpreter::copy);
     lua_register(pGlobalLua, "cut", TLuaInterpreter::cut);
     lua_register(pGlobalLua, "paste", TLuaInterpreter::paste);
