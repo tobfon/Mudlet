@@ -4875,10 +4875,6 @@ void TLuaInterpreter::setGMCPTable(QString& key, const QString& string_data)
 
 void TLuaInterpreter::setGMCPTable(QString& key, const QByteArray& utf8Data)
 {
-    // Character or room data means the login is over (see TBuffer::holdPromptLine())
-    if (mpHost && (key.startsWith(QLatin1String("Char.")) || key.startsWith(QLatin1String("Room.")))) {
-        mpHost->mGameDataSeen = true;
-    }
     lua_State* L = pGlobalLua;
     lua_getglobal(L, "gmcp"); //defined in Lua init
     if (!lua_istable(L, -1)) {
@@ -7612,58 +7608,6 @@ void TLuaInterpreter::abortAllDownloads()
     downloadMap.clear();
 }
 
-// Experimental: setBackgroundDim("console"|"map", 0..1), the pictures from MUDLET_CONSOLE_IMAGE and
-// MUDLET_MAP_IMAGE. The widgets are out of reach here, so the main window fills in the hook.
-std::function<void(const QString&, double)> gSetBackgroundDimHook;
-
-static int setBackgroundDim(lua_State* L)
-{
-    const QString which = QString::fromUtf8(luaL_checkstring(L, 1));
-    const double value = std::clamp(luaL_checknumber(L, 2), 0.0, 1.0);
-    if (which != QLatin1String("map") && which != QLatin1String("console")) {
-        return luaL_error(L, "setBackgroundDim: \"console\" or \"map\", not \"%s\"", which.toUtf8().constData());
-    }
-    if (gSetBackgroundDimHook) {
-        gSetBackgroundDimHook(which, value);
-    }
-    lua_pushboolean(L, true);
-    return 1;
-}
-
-// Experimental: setLabelGlow(name, strength), a bloom on one of this profile's labels, drawn on the
-// CPU when the label is; 0 takes it off. Filled in by the main window, which finds the label.
-std::function<bool(Host*, const QString&, double)> gSetLabelGlowHook;
-
-static int setLabelGlow(lua_State* L)
-{
-    const QString name = QString::fromUtf8(luaL_checkstring(L, 1));
-    const double strength = std::max(0.0, luaL_checknumber(L, 2));
-    Host& host = getHostFromLua(L);
-    const bool found = gSetLabelGlowHook && gSetLabelGlowHook(&host, name, strength);
-    if (!found) {
-        lua_pushnil(L);
-        lua_pushfstring(L, "label name '%s' not found", name.toUtf8().constData());
-        return 2;
-    }
-    lua_pushboolean(L, true);
-    return 1;
-}
-
-// Experimental: setConsoleEffects("bloom:0.6,phosphor"), effects over the GPU console's text in that
-// order: built-in names or paths to Ghostty shaders, each with an optional strength; "" for none.
-// Filled in by the main window.
-std::function<void(const QStringList&)> gSetConsoleEffectsHook;
-
-static int setConsoleEffects(lua_State* L)
-{
-    const QStringList names = QString::fromUtf8(luaL_optstring(L, 1, "")).split(QLatin1Char(','), Qt::SkipEmptyParts);
-    if (gSetConsoleEffectsHook) {
-        gSetConsoleEffectsHook(names);
-    }
-    lua_pushboolean(L, gSetConsoleEffectsHook != nullptr);
-    return 1;
-}
-
 // No documentation available in wiki - internal function
 // This function initializes the main Lua Session interpreter.
 // on initialization of a new session *or* in case of an interpreter reset by the user.
@@ -7773,9 +7717,6 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "pumpEvents", TLuaInterpreter::pumpEvents);
     lua_register(pGlobalLua, "rearmLazyGlobals", TLuaInterpreter::rearmLazyGlobals);
     lua_register(pGlobalLua, "deleteLine", TLuaInterpreter::deleteLine);
-    lua_register(pGlobalLua, "setBackgroundDim", setBackgroundDim);
-    lua_register(pGlobalLua, "setConsoleEffects", setConsoleEffects);
-    lua_register(pGlobalLua, "setLabelGlow", setLabelGlow);
     lua_register(pGlobalLua, "copy", TLuaInterpreter::copy);
     lua_register(pGlobalLua, "cut", TLuaInterpreter::cut);
     lua_register(pGlobalLua, "paste", TLuaInterpreter::paste);
@@ -7983,6 +7924,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "disableAlias", TLuaInterpreter::disableAlias);
     lua_register(pGlobalLua, "killAlias", TLuaInterpreter::killAlias);
     lua_register(pGlobalLua, "setLabelStyleSheet", TLuaInterpreter::setLabelStyleSheet);
+    lua_register(pGlobalLua, "setLabelGlow", TLuaInterpreter::setLabelGlow);
     lua_register(pGlobalLua, "setSvgTint", TLuaInterpreter::setSvgTint);
     lua_register(pGlobalLua, "resetSvgTint", TLuaInterpreter::resetSvgTint);
     lua_register(pGlobalLua, "setSvgRotation", TLuaInterpreter::setSvgRotation);
@@ -11040,6 +10982,10 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.mEditorAutoComplete = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
+    if (key == qsl("consoleEffects")) {
+        host.setConsoleEffects(getVerifiedString(L, __func__, 2, "value"));
+        return success();
+    }
     // A family or size asked for is one of the editor's own, so the editor stops following the display
     // font - unless it is the one in use already, so that a getConfig() table handed back changes nothing
     if (key == qsl("editorFont")) {
@@ -11703,6 +11649,11 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("compactInputLine"),
              [&]() {
                  lua_pushboolean(L, host.getCompactInputLine());
+             }},
+            {qsl("consoleEffects"),
+             [&]() {
+                 const QByteArray effects = host.getConsoleEffects().toUtf8();
+                 lua_pushlstring(L, effects.constData(), effects.size());
              }},
             {qsl("announceIncomingText"),
              [&]() {

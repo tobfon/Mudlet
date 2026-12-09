@@ -249,6 +249,7 @@ public:
     void createLabel(const QString& windowname, const QString& name, int x, int y, int width, int height, bool fillBackground, bool clickThrough) override;
     void deleteLabel(const QString& name) override;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
+    std::pair<bool, QString> setLabelGlow(const QString& name, double strength) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     std::pair<bool, QString> setLabelToolTip(const QString& name, const QString& text, double duration) override;
     std::pair<bool, QString> setLabelCursor(const QString& name, int shape) override;
@@ -472,6 +473,8 @@ public:
     void setProfileName(const QString&) override {}
     void setF3SearchEnabled(bool) override {}
     void setCompactInputLine(bool) override {}
+    void setGpuConsole(bool) override {}
+    void setConsoleEffects(const QString&) override {}
     void setCaretMode(bool) override {}
     std::optional<QPoint> mousePosition() const override { return mMousePosition; }
     bool hasKeyboardFocus() const override { return false; }

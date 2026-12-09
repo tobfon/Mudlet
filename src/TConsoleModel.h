@@ -262,6 +262,15 @@ struct TConsoleModel
     // Echoes a command the player sent. msg is changed to what was written, line feeds included,
     // which Host::send() then splits and sends.
     CommandEcho printCommand(QString& msg);
+    // Puts a prompt held out of the buffer (TBuffer::holdPromptLine()) back, on a line of its own
+    void releaseHeldPrompt();
+    void printHeldPrompt();
+    // The game's usual prompt is the most frequent of the last few, numbers aside; anything else is a question
+    void notePromptHeld();
+    bool heldPromptIsQuestion() const;
+    static QString promptShape(const QString& prompt);
+    QStringList mRecentPromptShapes;
+    QString mUsualPromptShape;
 
     // For --mirror: copies text to stdout prefixed with the profile and console names. Text may be a
     // line fragment, so what follows the last line feed is held until one arrives. Also tells

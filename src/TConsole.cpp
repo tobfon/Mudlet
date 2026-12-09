@@ -815,6 +815,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
                 connect(mpCommandLine, &QPlainTextEdit::textChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpCommandLine, &QPlainTextEdit::cursorPositionChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpCommandLine, &QPlainTextEdit::selectionChanged, pPane, &TTextEdit::inlineInputChanged);
+                connect(mpCommandLine, &TCommandLine::aliasHighlightChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpBufferSearchBox, &QLineEdit::textChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpBufferSearchBox, &QLineEdit::cursorPositionChanged, pPane, &TTextEdit::inlineInputChanged);
                 connect(mpBufferSearchBox, &QLineEdit::selectionChanged, pPane, &TTextEdit::inlineInputChanged);
@@ -1729,7 +1730,17 @@ bool TConsole::setConsoleBackgroundImage(const QString& imgPath, int mode)
     mpMainDisplay->setStyleSheet(styleSheet);
     mBgImageMode = mode;
     mBgImagePath = imgPath;
+    backdropChanged();
     return true;
+}
+
+void TConsole::backdropChanged()
+{
+    // Also reached while the console is still being built
+    if (mType == MainConsole && mUpperPane && mLowerPane) {
+        mUpperPane->backdropChanged();
+        mLowerPane->backdropChanged();
+    }
 }
 
 bool TConsole::resetConsoleBackgroundImage()
@@ -1814,6 +1825,7 @@ void TConsole::updateMainFrameTransparency()
     framePalette.setColor(QPalette::Window, mWindowBgImageMode ? QColor(0, 0, 0, 0) : mBorderColor);
     mpMainFrame->setPalette(framePalette);
     mpMainFrame->setAutoFillBackground(true);
+    backdropChanged();
 }
 
 void TConsole::setBorderColor(const QColor& color)
@@ -1828,6 +1840,7 @@ void TConsole::lowerMainDisplay()
     if (mpWindowBackground) {
         mpWindowBackground->lower();
     }
+    backdropChanged();
 }
 
 // The largest centred rectangle of the source that has the target's aspect ratio.

@@ -45,6 +45,9 @@ public:
     explicit TConsoleGpuView(QWidget* parent);
     ~TConsoleGpuView() override;
 
+    // Whether the graphics API can be set up on this machine; asked once and remembered
+    static bool available();
+
     // The window of the ring starting at ringTop now shows the frame; rows
     // firstRow to endRow of it (device rows) are the ones painted since the last.
     void present(const QImage& ring, int ringTop, int windowRows, int firstRow, int endRow, const QColor& clearColor);
@@ -59,23 +62,17 @@ public:
     void setOverlay(const QImage& image, int top);
     // The caret drawn at the prompt, in device pixels with y down, for the cursor shader; null for none.
     void setCursor(const QRectF& rect, const QColor& color, const QColor& textColor, const QColor& foreground, const QColor& background, bool focused);
-    // The brightness of the picture behind the text, 0 to 1
-    void setBackdropDim(float dim)
-    {
-        mBackdropDim = dim;
-        update();
-    }
-    // The rect the picture covers, in this view's device pixels: the whole console, so split panes share one picture
-    void setBackdropFrame(const QRect& frame)
-    {
-        if (frame != mBackdropFrame) {
-            mBackdropFrame = frame;
-            update();
-        }
-    }
+    // What shows through where the frame is see-through, at the view's device size; null for nothing
+    void setBackdrop(const QImage& image);
     // Effects run over the text in this order: "bloom", "phosphor" or a Ghostty shader's path, each
     // optionally with a strength after a colon ("bloom:0.6")
     void setEffects(const QStringList& names);
+    // A Ghostty cursor shader drawn last, by built-in name or path; empty for none
+    void setCursorShader(const QString& name);
+
+signals:
+    // No graphics API could be set up, or the frame could not be drawn: the console must draw itself
+    void unusable();
 
 protected:
     void initialize(QRhiCommandBuffer* cb) override;
@@ -93,13 +90,14 @@ private:
         QByteArray bytes;
         int moveFrom = -1;
     };
+    static QRhiWidget::Api chosenApi();
     void adopt(const QImage& ring, int ringTop, int windowRows, const QColor& clearColor);
     void queueRows(const QImage& source, int sourceRow, int ringRow, int rows);
     void bindRing();
     void ensureOffscreen(const QSize& size);
     void bakeStages();
     void buildStagePipelines();
-    void prepareBackdrop(const QSize& size, QRhiResourceUpdateBatch* batch);
+    void uploadBackdrop(QRhiResourceUpdateBatch* batch);
     float now() const { return float(mClock.nsecsElapsed() / 1e9); }
 
     std::vector<Upload> mUploads;
@@ -117,13 +115,9 @@ private:
 
     std::unique_ptr<QRhiTexture> mRing;
     std::unique_ptr<QRhiTexture> mOverlay;
-    // MUDLET_CONSOLE_IMAGE behind the text, cut for mBackdropFor within mBackdropCutFrame
-    QImage mBackdropSource;
+    QImage mBackdropImage;
+    bool mBackdropDirty = false;
     std::unique_ptr<QRhiTexture> mBackdrop;
-    QSize mBackdropFor;
-    QRect mBackdropFrame;
-    QRect mBackdropCutFrame;
-    float mBackdropDim = 0.45f;
     // Holds moved rows on their way, as a copy within one texture must not overlap
     std::unique_ptr<QRhiTexture> mScratch;
     std::unique_ptr<QRhiSampler> mSampler;
@@ -155,6 +149,7 @@ private:
     bool mStagesBaked = false;
     bool mStagePipelinesBuilt = false;
     QStringList mEffectNames;
+    QString mCursorShader;
     float mCurrent[4] = {0, 0, 0, 0};
     float mPrevious[4] = {0, 0, 0, 0};
     float mChangeTime = -100.0f;

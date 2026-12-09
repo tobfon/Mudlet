@@ -1178,6 +1178,8 @@ void XMLimport::readHost(Host* pHost)
         frontend->setCompactInputLineChecked(pHost, compactInputLine);
     }
 
+    pHost->setConsoleEffects(attributes().value(qsl("consoleEffects")).toString());
+
     if (attributes().hasAttribute(QLatin1String("CommandLineHistorySaveSize"))) {
         bool sizeRead = false;
         const int lines = attributes().value(QLatin1String("CommandLineHistorySaveSize")).toInt(&sizeRead);

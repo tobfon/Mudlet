@@ -3752,6 +3752,18 @@ std::pair<bool, QString> TNullConsoleFrontend::setLabelStyleSheet(const QString&
     return {true, QString()};
 }
 
+// Nothing is drawn here, so a glow is only checked for its label
+std::pair<bool, QString> TNullConsoleFrontend::setLabelGlow(const QString& name, double)
+{
+    if (name.isEmpty()) {
+        return {false, qsl("a label cannot have an empty string as its name")};
+    }
+    if (!mLabels.contains(name)) {
+        return {false, qsl("label name '%1' not found").arg(name)};
+    }
+    return {true, QString()};
+}
+
 std::pair<bool, QString> TNullConsoleFrontend::setLabelToolTip(const QString& name, const QString& text, const double duration)
 {
     mWindowNotifier.note();

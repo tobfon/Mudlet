@@ -51,19 +51,6 @@
 #include "TFeatureCallout.h"
 #include "TLabelModel.h"
 #include "TMainConsole.h"
-#include "TMapPainter.h"
-#include "TGlowEffect.h"
-#include "TLabel.h"
-#if defined(INCLUDE_GPU_CONSOLE)
-#include "TConsoleGpuView.h"
-#endif
-#include <functional>
-// Defined with Lua's setBackgroundDim() in TLuaInterpreter.cpp
-extern std::function<void(const QString&, double)> gSetBackgroundDimHook;
-// Defined with Lua's setConsoleEffects() in TLuaInterpreter.cpp
-extern std::function<void(const QStringList&)> gSetConsoleEffectsHook;
-// Defined with Lua's setLabelGlow() in TLuaInterpreter.cpp
-extern std::function<bool(Host*, const QString&, double)> gSetLabelGlowHook;
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #ifdef INCLUDE_MCPSERVER
@@ -1519,56 +1506,6 @@ void mudlet::init()
             setWindowOpacity(opacity);
         }
     }
-    // Experimental: Lua's setBackgroundDim() reaches the pictures behind the console and the maps through this
-    gSetBackgroundDimHook = [](const QString& which, double value) {
-        if (which == QLatin1String("map")) {
-            TMapPainter::setBackdropOpacity(value);
-        }
-        for (QWidget* pWidget : QApplication::allWidgets()) {
-            if (which == QLatin1String("map") && pWidget->inherits("T2DMap")) {
-                pWidget->update();
-            }
-#if defined(INCLUDE_GPU_CONSOLE)
-            if (which == QLatin1String("console")) {
-                if (auto* pView = qobject_cast<TConsoleGpuView*>(pWidget)) {
-                    pView->setBackdropDim(static_cast<float>(value));
-                }
-            }
-#endif
-        }
-    };
-    // Experimental: Lua's setLabelGlow() puts a glow on one of the profile's labels, or takes it off at 0
-    gSetLabelGlowHook = [](Host* pHost, const QString& name, double strength) {
-        for (QWidget* pWidget : QApplication::allWidgets()) {
-            auto* pLabel = qobject_cast<TLabel*>(pWidget);
-            if (!pLabel || pLabel->mName != name || pLabel->mpHost != pHost) {
-                continue;
-            }
-            auto* pGlow = qobject_cast<TGlowEffect*>(pLabel->graphicsEffect());
-            if (strength <= 0.0) {
-                if (pGlow) {
-                    pLabel->setGraphicsEffect(nullptr);
-                }
-            } else if (pGlow) {
-                pGlow->setStrength(strength);
-            } else if (!pLabel->graphicsEffect()) {
-                auto* pNew = new TGlowEffect(pLabel);
-                pNew->setStrength(strength);
-                pLabel->setGraphicsEffect(pNew);
-            }
-            return true;
-        }
-        return false;
-    };
-#if defined(INCLUDE_GPU_CONSOLE)
-    gSetConsoleEffectsHook = [](const QStringList& names) {
-        for (QWidget* pWidget : QApplication::allWidgets()) {
-            if (auto* pView = qobject_cast<TConsoleGpuView*>(pWidget)) {
-                pView->setEffects(names);
-            }
-        }
-    };
-#endif
     setAcceptDrops(true); // Enable drag and drop for profile tabs
     menuGames->setToolTipsVisible(true);
     menuEditor->setToolTipsVisible(true);

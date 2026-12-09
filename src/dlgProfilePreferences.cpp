@@ -125,6 +125,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
@@ -971,7 +972,9 @@ void dlgProfilePreferences::buildShell()
     groupBox_doubleClick->hide();
     reflowMainDisplayCards();
     buildInputLineFontNotice();
-    buildCategoryPage(scmCategory_mainDisplay, {groupBox_font, groupBox_displayColors, groupBox_borders, groupBox_wrapping, groupBox_consoleBuffer, groupBox_displayOptions});
+    buildConsoleGlowCard();
+    buildCategoryPage(scmCategory_mainDisplay,
+                      {groupBox_font, groupBox_displayColors, groupBox_borders, groupBox_wrapping, groupBox_consoleBuffer, groupBox_displayOptions, mpCard_consoleGlow});
 
     buildCategoryPage(scmCategory_inputLine, {groupBox_input, groupBox_spellCheck});
 
@@ -1036,6 +1039,9 @@ void dlgProfilePreferences::buildShell()
     moveIntoCard(pCard_performance, {checkBox_lazyCaptureGlobals});
     createTriggerMatchPoolControls(pCard_performance);
     buildExperimentsCard();
+    if (QCheckBox* pGpuConsole = mExperimentCheckBoxes.value(qsl("experiment.gpu-console")); pGpuConsole) {
+        connect(pGpuConsole, &QAbstractButton::toggled, this, &dlgProfilePreferences::updateGlowAvailability);
+    }
     buildCategoryPage(scmCategory_advanced, {pCard_performance, groupBox_debug, mpCard_experiments});
 
     buildSearchResultsPage();
@@ -1331,6 +1337,8 @@ void dlgProfilePreferences::retranslateShell()
     cardTitles.append({qsl("card_accessibilityText"), tr("Text and media")});
     //: Card title on the Accessibility settings page, above the options for moving around Mudlet from the keyboard
     cardTitles.append({qsl("card_accessibilityKeyboard"), tr("Keyboard")});
+    //: Card title on the Main display settings page, above the slider for the glow around the game's text
+    cardTitles.append({qsl("card_consoleGlow"), tr("Glow")});
 #ifdef INCLUDE_MCPSERVER
     //: Card title on the General settings page, above the row leading to the AI assistant settings. MCP is the name of the Model Context Protocol standard, leave it as-is.
     cardTitles.append({qsl("card_mcpAssistant"), tr("AI assistant access (MCP)")});
@@ -1398,6 +1406,7 @@ void dlgProfilePreferences::retranslateShell()
     updateSecurityStatus();
     setCardDescriptions();
     retranslateExperiments();
+    retranslateConsoleGlow();
 
     if (mpFrame_migrationBanner) {
         //: Title of the banner explaining that the settings dialog has been reorganised
@@ -1739,8 +1748,10 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({groupBox_specialOptions, tr("special options, workaround, old game, compatibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for script debugging options, which used to be on a tab called "Special options".
     synonyms.append({groupBox_debug, tr("special options, advanced, debug, developer")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the slider setting how strongly the game's text glows.
+    synonyms.append({mpCard_consoleGlow.data(), tr("glow, bloom, halo, shine, neon, effects, GPU")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the unfinished features that can be switched on for a profile.
-    synonyms.append({mpCard_experiments.data(), tr("experiment, experimental, beta, preview, unsupported, 3D map, renderer")});
+    synonyms.append({mpCard_experiments.data(), tr("experiment, experimental, beta, preview, unsupported, 3D map, renderer, GPU, graphics card, bloom, glow")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the toolbar's and the script editor's icons in gray instead of in color.
     synonyms.append({mpCheckBox_greyscaleIcons.data(), tr("colour, color, coloured, colored, gray, grey, grayscale, greyscale, monochrome, icons, toolbar, script editor, old icons")});
     for (const auto& [pControl, words] : synonyms) {
@@ -2181,15 +2192,24 @@ void dlgProfilePreferences::buildExperimentsCard()
         pCardLayout->addWidget(pDescription);
         mExperimentCheckBoxes.insert(key, pCheckBox);
     }
-#if !defined(INCLUDE_3DMAPPER)
-    // Every profile experiment so far only changes the 3D map, which this build leaves out
-    for (const auto& pCheckBox : std::as_const(mExperimentCheckBoxes)) {
+    // An experiment for a part this build leaves out has nothing to switch
+    for (const auto& [key, pCheckBox] : std::as_const(mExperimentCheckBoxes).asKeyValueRange()) {
+        const bool gpuConsole = key == qsl("experiment.gpu-console");
+#if defined(INCLUDE_3DMAPPER)
+        if (!gpuConsole) {
+            continue;
+        }
+#endif
+#if defined(INCLUDE_GPU_CONSOLE)
+        if (gpuConsole) {
+            continue;
+        }
+#endif
         pCheckBox->hide();
         if (auto* pDescription = mpCard_experiments->findChild<QLabel*>(qsl("%1_description").arg(pCheckBox->objectName())); pDescription) {
             pDescription->hide();
         }
     }
-#endif
 
     // Mirrors Host::setExperimentEnabled(), which switches the rest of a group off, so the
     // dialog never shows two of one group ticked
@@ -2208,6 +2228,136 @@ void dlgProfilePreferences::buildExperimentsCard()
                 }
             }
         });
+    }
+}
+
+// The bloom's strength in a "consoleEffects" list such as "bloom:0.6,phosphor"; a bare "bloom" is 1, none is 0
+static double bloomAmountIn(const QString& effects)
+{
+    for (const QString& entry : effects.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = entry.trimmed();
+        if (name == QLatin1String("bloom")) {
+            return 1.0;
+        }
+        if (name.startsWith(QLatin1String("bloom:"))) {
+            return std::max(0.0, name.mid(6).toDouble());
+        }
+    }
+    return 0.0;
+}
+
+// The list with its bloom set to the amount, or taken out at 0, leaving every other effect where it was
+static QString withBloomAmount(const QString& effects, const double amount)
+{
+    QStringList entries;
+    bool placed = false;
+    const QString bloom = amount > 0.0 ? qsl("bloom:%1").arg(amount, 0, 'f', 1) : QString();
+    for (const QString& entry : effects.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = entry.trimmed();
+        if (name == QLatin1String("bloom") || name.startsWith(QLatin1String("bloom:"))) {
+            if (!placed && !bloom.isEmpty()) {
+                entries << bloom;
+            }
+            placed = true;
+            continue;
+        }
+        entries << name;
+    }
+    if (!placed && !bloom.isEmpty()) {
+        entries.prepend(bloom);
+    }
+    return entries.join(QLatin1Char(','));
+}
+
+// Tenths, so 0 to 2 in steps of 0.1; 0 is off
+void dlgProfilePreferences::buildConsoleGlowCard()
+{
+    mpCard_consoleGlow = createCard(qsl("card_consoleGlow"));
+    mpLabel_glow = new QLabel(mpCard_consoleGlow);
+    mpSlider_glow = new QSlider(Qt::Horizontal, mpCard_consoleGlow);
+    mpSlider_glow->setObjectName(qsl("slider_consoleGlow"));
+    mpSlider_glow->setRange(0, 20);
+    mpSlider_glow->setPageStep(5);
+    mpSlider_glow->setTickPosition(QSlider::TicksBelow);
+    mpSlider_glow->setTickInterval(5);
+    mpLabel_glow->setBuddy(mpSlider_glow);
+    mpLabel_glowAmount = new QLabel(mpCard_consoleGlow);
+    mpLabel_glowAmount->setMinimumWidth(mpLabel_glowAmount->fontMetrics().horizontalAdvance(qsl("0000")));
+    auto* pRow = new QHBoxLayout();
+    pRow->setSpacing(8);
+    pRow->addWidget(mpLabel_glow);
+    pRow->addWidget(mpSlider_glow, 1);
+    pRow->addWidget(mpLabel_glowAmount);
+    auto* pCardLayout = qobject_cast<QVBoxLayout*>(mpCard_consoleGlow->layout());
+    pCardLayout->addLayout(pRow);
+    mpLabel_glowNote = new QLabel(mpCard_consoleGlow);
+    mpLabel_glowNote->setObjectName(qsl("label_consoleGlowNote"));
+    mpLabel_glowNote->setProperty("settingsControlDescription", true);
+    mpLabel_glowNote->setWordWrap(true);
+    mpLabel_glowNote->setTextFormat(Qt::RichText);
+    mpLabel_glowNote->hide();
+    connect(mpLabel_glowNote, &QLabel::linkActivated, this, [this]() {
+        showCategory(scmCategory_advanced, mpCard_experiments);
+    });
+    pCardLayout->addWidget(mpLabel_glowNote);
+    connect(mpSlider_glow, &QAbstractSlider::valueChanged, this, &dlgProfilePreferences::showGlowAmount);
+#if !defined(INCLUDE_GPU_CONSOLE)
+    mpCard_consoleGlow->hide();
+#endif
+}
+
+void dlgProfilePreferences::showGlowAmount()
+{
+    if (!mpSlider_glow || !mpLabel_glowAmount) {
+        return;
+    }
+    const int tenths = mpSlider_glow->value();
+    //: Settings, Main display page, Glow card: shown beside the slider when it is at its lowest, where there is no glow
+    mpLabel_glowAmount->setText(tenths ? QLocale().toString(tenths / 10.0, 'f', 1) : tr("Off"));
+}
+
+void dlgProfilePreferences::retranslateConsoleGlow()
+{
+    if (!mpCard_consoleGlow) {
+        return;
+    }
+    //: Settings, Main display page, Glow card: label of the slider setting how strongly the game's text glows
+    mpLabel_glow->setText(tr("Strength:"));
+    //: Description line under the "Glow" card title on the Main display settings page
+    setCardDescription(mpCard_consoleGlow, tr("A soft light around the game's text, strongest around bright colors."));
+    showGlowAmount();
+    updateGlowAvailability();
+}
+
+// The glow is drawn by the GPU console alone, so the slider is only live while that is drawing
+void dlgProfilePreferences::updateGlowAvailability()
+{
+    if (!mpSlider_glow || !mpLabel_glowNote) {
+        return;
+    }
+    const int forced = TTextEdit::gpuConsoleForced();
+    const QCheckBox* pGpuConsole = mExperimentCheckBoxes.value(qsl("experiment.gpu-console"));
+    const bool asked = forced < 0 ? pGpuConsole && pGpuConsole->isChecked() : forced == 1;
+    const bool failed = TTextEdit::gpuConsoleFailed();
+    QString note;
+    if (failed) {
+        //: Settings, Main display page, Glow card: shown under the greyed-out slider when the graphics card could not draw the console
+        note = tr("The GPU console could not draw on this computer, so there is no glow for now.").toHtmlEscaped();
+    } else if (forced == 0) {
+        //: Settings, Main display page, Glow card: shown under the greyed-out slider when Mudlet was started with the GPU console forced off
+        note = tr("Mudlet was started with the GPU console switched off, so there is no glow.").toHtmlEscaped();
+    } else if (!asked) {
+        /*: Settings, Main display page, Glow card: shown under the greyed-out slider while the GPU console experiment is off.
+            %1 is a link, reading "GPU console", that opens the Experiments card on the Advanced page. */
+        note = tr("The glow needs the %1, which is switched off.").toHtmlEscaped().arg(qsl("<a href=\"#experiments\">%1</a>").arg(tr("GPU console").toHtmlEscaped()));
+    }
+    const bool live = asked && !failed;
+    mpSlider_glow->setEnabled(live);
+    mpLabel_glow->setEnabled(live);
+    mpLabel_glowAmount->setEnabled(live);
+    mpLabel_glowNote->setVisible(!note.isEmpty());
+    if (!note.isEmpty()) {
+        setLinkedText(mpLabel_glowNote, note);
     }
 }
 
@@ -2243,6 +2393,11 @@ void dlgProfilePreferences::retranslateExperiments()
     labels.insert(qsl("experiment.rendering.originalish"), tr("Original level shading"));
     //: Description under the "Original level shading" checkbox on the "Experiments (unsupported)" card of the Advanced settings page
     descriptions.insert(qsl("experiment.rendering.originalish"), tr("Draws the rooms on other levels of the modern 3D map the usual way, with the rooms above you see-through."));
+    //: Checkbox on the "Experiments (unsupported)" card of the Advanced settings page
+    labels.insert(qsl("experiment.gpu-console"), tr("GPU console"));
+    //: Description under the "GPU console" checkbox on the "Experiments (unsupported)" card of the Advanced settings page
+    descriptions.insert(qsl("experiment.gpu-console"),
+                        tr("Shows the main console through the graphics card, which allows effects such as the glow on the Main display page."));
 
     for (const auto& [key, pCheckBox] : std::as_const(mExperimentCheckBoxes).asKeyValueRange()) {
         if (!pCheckBox) {
@@ -4519,6 +4674,9 @@ void dlgProfilePreferences::connectApplyTriggers()
     for (auto* pDateTimeEdit : findChildren<QDateTimeEdit*>()) {
         connect(pDateTimeEdit, &QDateTimeEdit::dateTimeChanged, this, &dlgProfilePreferences::slot_scheduleApply, Qt::UniqueConnection);
     }
+    for (auto* pSlider : findChildren<QSlider*>()) {
+        connect(pSlider, &QAbstractSlider::valueChanged, this, &dlgProfilePreferences::slot_scheduleApply, Qt::UniqueConnection);
+    }
     for (auto* pAbstractSpinBox : findChildren<QAbstractSpinBox*>()) {
         // Return on a QDateTimeEdit leaves its line edit modified and emits nothing from it
         connect(pAbstractSpinBox, &QAbstractSpinBox::editingFinished, this, &dlgProfilePreferences::slot_lineEditFinished, Qt::UniqueConnection);
@@ -4787,6 +4945,7 @@ void dlgProfilePreferences::disableHostDetails()
     for (const auto& pCheckBox : std::as_const(mExperimentCheckBoxes)) {
         pCheckBox->setEnabled(false);
     }
+    mpCard_consoleGlow->setEnabled(false);
     label_networkPacketTimeout->setEnabled(false);
     doubleSpinBox_networkPacketTimeout->setEnabled(false);
 
@@ -4916,6 +5075,7 @@ void dlgProfilePreferences::enableHostDetails()
     for (const auto& pCheckBox : std::as_const(mExperimentCheckBoxes)) {
         pCheckBox->setEnabled(true);
     }
+    mpCard_consoleGlow->setEnabled(true);
     label_networkPacketTimeout->setEnabled(true);
     doubleSpinBox_networkPacketTimeout->setEnabled(true);
 
@@ -5794,6 +5954,9 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
             pCheckBox->setChecked(pHost->experimentEnabled(key));
         }
     }
+    mpSlider_glow->setValue(qRound(bloomAmountIn(pHost->getConsoleEffects()) * 10.0));
+    showGlowAmount();
+    updateGlowAvailability();
     checkBox_allowServerToRedefineColors->setChecked(pHost->getMayRedefineColors());
     doubleSpinBox_networkPacketTimeout->setValue(pHost->mTelnet.getPostingTimeout() / 1000.0);
     {
@@ -6282,6 +6445,7 @@ void dlgProfilePreferences::clearHostDetails()
             pCheckBox->setChecked(false);
         }
     }
+    mpSlider_glow->setValue(0);
     checkBox_announceIncomingText->setChecked(false);
     checkBox_advertiseScreenReader->setChecked(false);
     checkBox_accessibleLabels->setChecked(false);
@@ -8254,6 +8418,9 @@ void dlgProfilePreferences::applyAll()
             if (pCheckBox && mSnapshot.dirty(pCheckBox)) {
                 pHost->setExperimentEnabled(key, pCheckBox->isChecked());
             }
+        }
+        if (mSnapshot.dirty(mpSlider_glow)) {
+            pHost->setConsoleEffects(withBloomAmount(pHost->getConsoleEffects(), mpSlider_glow->value() / 10.0));
         }
         if (mSnapshot.dirty(comboBox_caretModeKey)) {
             pHost->mCaretShortcut = static_cast<Host::CaretShortcut>(comboBox_caretModeKey->currentIndex());

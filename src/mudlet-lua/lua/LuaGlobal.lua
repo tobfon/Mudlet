@@ -384,13 +384,3 @@ else
     loadPackage(packagePath, packageName)
   end
 end
-
--- PERF PROBE (local branch only): run a paint-timing flood script named by MUDLET_PAINT_FLOOD
-do
-  local flood = os.getenv("MUDLET_PAINT_FLOOD")
-  if flood and flood ~= "" then
-    registerAnonymousEventHandler("sysLoadEvent", function()
-      tempTimer(3, function() dofile(flood) end)
-    end, true)
-  end
-end

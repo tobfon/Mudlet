@@ -42,6 +42,7 @@ class QListWidget;
 class QListWidgetItem;
 class QResizeEvent;
 class QScrollArea;
+class QSlider;
 class QStackedWidget;
 class QToolButton;
 class QVBoxLayout;
@@ -358,6 +359,10 @@ private:
     // One checkbox per experiment the Host accepts, so a new one needs no work here
     void buildExperimentsCard();
     void retranslateExperiments();
+    void buildConsoleGlowCard();
+    void retranslateConsoleGlow();
+    void showGlowAmount();
+    void updateGlowAvailability();
     void buildDiscordSummaryCard();
     void updateDiscordSummary();
 #ifdef INCLUDE_MCPSERVER
@@ -602,6 +607,11 @@ private:
     QMap<QString, QPointer<QCheckBox>> mExperimentCheckBoxes;
     // App-wide, unlike the profile's experiments beside it on the card
     QPointer<QCheckBox> mpCheckBox_greyscaleIcons;
+    QPointer<QGroupBox> mpCard_consoleGlow;
+    QPointer<QLabel> mpLabel_glow;
+    QPointer<QSlider> mpSlider_glow;
+    QPointer<QLabel> mpLabel_glowAmount;
+    QPointer<QLabel> mpLabel_glowNote;
     QPointer<QGroupBox> mpCard_discord;
     QPointer<QPushButton> mpButton_discordSubpage;
     QPointer<QGroupBox> mpCard_securityStatus;

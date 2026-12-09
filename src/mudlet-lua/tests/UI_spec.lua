@@ -1607,6 +1607,40 @@ describe("Tests UI functions", function()
     end)
   end)
 
+  describe("setLabelGlow", function()
+    local testLabelName = "testGlowLabel"
+
+    setup(function()
+      createLabel(testLabelName, 0, 0, 100, 100, 1)
+    end)
+
+    teardown(function()
+      deleteLabel(testLabelName)
+    end)
+
+    it("puts a glow on a label, changes it and takes it off", function()
+      assert.is_true(setLabelGlow(testLabelName, 0.7))
+      assert.is_true(setLabelGlow(testLabelName, 1.5))
+      assert.is_true(setLabelGlow(testLabelName, 0))
+    end)
+
+    it("answers nil and a message for a label that does not exist", function()
+      local ok, err = setLabelGlow("noSuchGlowLabel", 1)
+      assert.is_nil(ok)
+      assert.truthy(err:find("noSuchGlowLabel", 1, true))
+    end)
+
+    it("refuses a strength below 0", function()
+      local ok, err = setLabelGlow(testLabelName, -1)
+      assert.is_nil(ok)
+      assert.is_string(err)
+    end)
+
+    it("raises an error for a strength that is not a number", function()
+      assert.has_error(function() setLabelGlow(testLabelName, "bright") end)
+    end)
+  end)
+
   describe("Tests isAnsiFgColor/isAnsiBgColor error handling", function()
     setup(function()
       feedTriggers("isAnsiColor test text\n")

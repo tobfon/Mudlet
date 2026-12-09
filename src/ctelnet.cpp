@@ -1541,8 +1541,9 @@ void cTelnet::slot_socketDisconnected()
 #endif
     mLookingUpHost = false;
     mPendingConnectionAttempts = 0;
-    if (mpHost) {
-        mpHost->mGameDataSeen = false;
+    // A prompt the last connection left held goes back, so it is not taken for this game's
+    if (mpHost && mpHost->mainConsoleModelOrNull()) {
+        mpHost->mainConsoleModelOrNull()->releaseHeldPrompt();
     }
     // Ahead of the shutdown check below, since the reset() that would otherwise
     // do it is past that return and a beat has no connection left to time

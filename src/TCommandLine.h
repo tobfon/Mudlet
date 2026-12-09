@@ -107,6 +107,8 @@ signals:
     // Emitted when the command line text changes (for hyperlink visibility triggers)
     void commandLineTextChanged();
     void rowsMoved();
+    // The tint on the part that would run an alias changed
+    void aliasHighlightChanged();
 
 public slots:
     void slot_popupMenu();

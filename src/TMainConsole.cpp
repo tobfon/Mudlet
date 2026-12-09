@@ -36,6 +36,7 @@
 #include "TEasyButtonBar.h"
 #include "TEvent.h"
 #include "TFlipButton.h"
+#include "TGlowEffect.h"
 #include "TLabel.h"
 #include "TMap.h"
 #include "TMedia.h"
@@ -473,6 +474,45 @@ std::pair<bool, QString> TMainConsole::setLabelStyleSheet(const QString& name, c
         return {true, QString()};
     }
     return {false, qsl("label name '%1' not found").arg(name)};
+}
+
+std::pair<bool, QString> TMainConsole::setLabelGlow(const QString& name, const double strength)
+{
+    if (name.isEmpty()) {
+        return {false, qsl("a label cannot have an empty string as its name")};
+    }
+    TLabel* pLabel = mLabelMap.value(name);
+    if (!pLabel) {
+        return {false, qsl("label name '%1' not found").arg(name)};
+    }
+    auto* pGlow = qobject_cast<TGlowEffect*>(pLabel->graphicsEffect());
+    if (strength <= 0.0) {
+        if (pGlow) {
+            pLabel->setGraphicsEffect(nullptr);
+        }
+        return {true, QString()};
+    }
+    if (!pGlow) {
+        if (pLabel->graphicsEffect()) {
+            return {false, qsl("label '%1' already has another effect").arg(name)};
+        }
+        pGlow = new TGlowEffect(pLabel);
+        pLabel->setGraphicsEffect(pGlow);
+    }
+    pGlow->setStrength(strength);
+    return {true, QString()};
+}
+
+void TMainConsole::setGpuConsole(const bool)
+{
+    mUpperPane->gpuConsoleChanged();
+    mLowerPane->gpuConsoleChanged();
+}
+
+void TMainConsole::setConsoleEffects(const QString&)
+{
+    mUpperPane->consoleEffectsChanged();
+    mLowerPane->consoleEffectsChanged();
 }
 
 std::optional<QSize> TMainConsole::getLabelSizeHint(const QString& name) const

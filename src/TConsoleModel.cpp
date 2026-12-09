@@ -389,8 +389,9 @@ TChar formatWrittenAt(const TBuffer& buffer, const QPoint& where, const TChar& f
 
 TConsoleModel::CommandEcho TConsoleModel::printCommand(QString& msg)
 {
-    // Skip printing if remote echo is active (e.g., password mode)
+    // Skip printing if remote echo is active (e.g., password mode); a held prompt goes back without the answer
     if (mpHost && mpHost->isRemoteEchoingActive()) {
+        releaseHeldPrompt();
         return {};
     }
 
@@ -430,24 +431,69 @@ TConsoleModel::CommandEcho TConsoleModel::printCommand(QString& msg)
         return {CommandEcho::Kind::PromptLine, lineBeforeNewContent, lineBeforeNewContent + 1 + down};
     }
     // A prompt held out of the buffer comes back in front of the command it was answered with
-    if (!mHeldPromptText.isEmpty()) {
-        const QString prompt = std::exchange(mHeldPromptText, QString());
-        const TLineFormat format = std::exchange(mHeldPromptFormat, TLineFormat());
-        if (!buffer.lineBuffer.isEmpty() && !buffer.lineBuffer.back().isEmpty()) {
-            print(QString(QChar::LineFeed), mCommandFgColor, mCommandBgColor);
-        }
-        int start = 0;
-        auto it = format.begin();
-        for (int i = 1, total = std::min(static_cast<int>(prompt.size()), static_cast<int>(format.size())); i <= total; ++i) {
-            if (i == total || it[i].foreground() != it[start].foreground() || it[i].background() != it[start].background()) {
-                print(prompt.mid(start, i - start), it[start].foreground(), it[start].background());
-                start = i;
-            }
-        }
-    }
+    printHeldPrompt();
     msg.append(QChar::LineFeed);
     print(msg, mCommandFgColor, mCommandBgColor);
     return {CommandEcho::Kind::NewLines};
+}
+
+void TConsoleModel::printHeldPrompt()
+{
+    if (mHeldPromptText.isEmpty()) {
+        return;
+    }
+    const QString prompt = std::exchange(mHeldPromptText, QString());
+    const TLineFormat format = std::exchange(mHeldPromptFormat, TLineFormat());
+    if (!buffer.lineBuffer.isEmpty() && !buffer.lineBuffer.back().isEmpty()) {
+        print(QString(QChar::LineFeed), mCommandFgColor, mCommandBgColor);
+    }
+    int start = 0;
+    auto it = format.begin();
+    for (int i = 1, total = std::min(static_cast<int>(prompt.size()), static_cast<int>(format.size())); i <= total; ++i) {
+        if (i == total || it[i].foreground() != it[start].foreground() || it[i].background() != it[start].background()) {
+            print(prompt.mid(start, i - start), it[start].foreground(), it[start].background());
+            start = i;
+        }
+    }
+}
+
+QString TConsoleModel::promptShape(const QString& prompt)
+{
+    static const QRegularExpression digits(qsl("\\d+"));
+    return QString(prompt).replace(digits, qsl("#")).trimmed();
+}
+
+void TConsoleModel::notePromptHeld()
+{
+    constexpr qsizetype remembered = 8;
+    mRecentPromptShapes.append(promptShape(mHeldPromptText));
+    if (mRecentPromptShapes.size() > remembered) {
+        mRecentPromptShapes.removeFirst();
+    }
+    // The most frequent, the latest of them on a tie; one seen only once is not usual yet
+    qsizetype best = 1;
+    mUsualPromptShape.clear();
+    for (qsizetype i = mRecentPromptShapes.size() - 1; i >= 0; --i) {
+        const qsizetype count = mRecentPromptShapes.count(mRecentPromptShapes.at(i));
+        if (count > best) {
+            best = count;
+            mUsualPromptShape = mRecentPromptShapes.at(i);
+        }
+    }
+}
+
+bool TConsoleModel::heldPromptIsQuestion() const
+{
+    return !mHeldPromptText.isEmpty() && promptShape(mHeldPromptText) != mUsualPromptShape;
+}
+
+void TConsoleModel::releaseHeldPrompt()
+{
+    if (mHeldPromptText.isEmpty()) {
+        return;
+    }
+    printHeldPrompt();
+    print(QString(QChar::LineFeed), mCommandFgColor, mCommandBgColor);
 }
 
 bool TConsoleModelNotifier::textPrintedConnected() const

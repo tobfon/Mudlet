@@ -2396,6 +2396,15 @@ QVector<aboutThirdParty> dlgAboutDialog::thirdPartyComponents()
                        qsl("MIT"),
                        MIT_Body});
 
+#if defined(INCLUDE_GPU_CONSOLE) || defined(DEBUG_SHOWALL)
+    components.append({qsl("Lantern Cursor"),
+                       //: about:third-party Lantern Cursor. The copyright line is required by the MIT licence, so keep the name and year as they are
+                       tr("A cursor shader for the Ghostty terminal, one of the GPU console's effects. Copyright © 2026 Alejandro Arrufat. "
+                          "<a href=\"https://github.com/AlexArrufat/ghostty-lantern-cursor\">GitHub</a>"),
+                       qsl("MIT"),
+                       MIT_Body});
+#endif
+
 #if defined(WITH_SENTRY) || defined(DEBUG_SHOWALL)
     components.append({qsl("Sentry Native"),
                        //: about:third-party Sentry

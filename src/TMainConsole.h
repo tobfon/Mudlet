@@ -106,6 +106,8 @@ public:
     void setFontSize(int size) override { TConsole::setFontSize(size); }
     void setF3SearchEnabled(bool enabled) override { TConsole::setF3SearchEnabled(enabled); }
     void setCompactInputLine(bool state) override { TConsole::setCompactInputLine(state); }
+    void setGpuConsole(bool state) override;
+    void setConsoleEffects(const QString& effects) override;
     void setCaretMode(bool enabled) override { TConsole::setCaretMode(enabled); }
     void showNewLines() override { TConsole::showNewLines(); }
     void showCommandEcho(const TConsoleModel::CommandEcho& echo) override { TConsole::showCommandEcho(echo); }
@@ -132,6 +134,7 @@ public:
     // the family or the size, by font-family, font-size or the font shorthand
     bool commandLineFontFromOwnSheet(CommandLineFontHold hold) const;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
+    std::pair<bool, QString> setLabelGlow(const QString& name, double strength) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     void deleteLabel(const QString& name) override;
     void deleteMiniConsole(const QString&) override;

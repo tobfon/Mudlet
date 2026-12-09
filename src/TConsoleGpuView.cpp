@@ -12,10 +12,14 @@
 
 #include "TConsoleGpuView.h"
 
+#include "utils.h"
+
 #include <QDebug>
 #include <QFile>
+#include <QOffscreenSurface>
 #include <QRegularExpression>
 #include <rhi/qrhi.h>
+#include <rhi/qrhi_platform.h>
 #include <rhi/qshaderbaker.h>
 
 #include <algorithm>
@@ -50,12 +54,11 @@ constexpr quint32 csmBloomUniformSize = 48;
 // A built-in shader's name, or else a path to a Ghostty shader
 QString shaderPath(const QString& name)
 {
-    static const QStringList builtIn{QStringLiteral("bloom-mip"), QStringLiteral("phosphor"), QStringLiteral("lantern-cursor")};
-    return builtIn.contains(name) ? QStringLiteral(":/gpuconsole/shaders/ghostty/%1.glsl").arg(name) : name;
+    static const QStringList builtIn{qsl("bloom-mip"), qsl("phosphor"), qsl("lantern-cursor")};
+    return builtIn.contains(name) ? qsl(":/gpuconsole/shaders/ghostty/%1.glsl").arg(name) : name;
 }
 
-std::unique_ptr<QRhiGraphicsPipeline> makePipeline(QRhi* rhi, const QShader& vertex, const QShader& fragment, QRhiShaderResourceBindings* bindings,
-                                                   QRhiRenderPassDescriptor* pass, int samples)
+std::unique_ptr<QRhiGraphicsPipeline> makePipeline(QRhi* rhi, const QShader& vertex, const QShader& fragment, QRhiShaderResourceBindings* bindings, QRhiRenderPassDescriptor* pass, int samples)
 {
     std::unique_ptr<QRhiGraphicsPipeline> pipeline(rhi->newGraphicsPipeline());
     pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertex}, {QRhiShaderStage::Fragment, fragment}});
@@ -80,14 +83,13 @@ QShader bakeGhosttyShader(const QString& path, float amount = 1.0f)
     }
     // Settings a shader can carry for a platform: Y_UP comes from the API in use, Windows does
     // no Display P3 conversion, a game's prompt ends further right than a shell's, and a tighter halo
-    body.remove(QRegularExpression(QStringLiteral(R"(const\s+bool\s+Y_UP\s*=\s*\w+\s*;)")));
-    body.replace(QRegularExpression(QStringLiteral(R"(const\s+bool\s+DISPLAY_P3\s*=\s*true)")), QStringLiteral("const bool DISPLAY_P3 = false"));
-    body.replace(QRegularExpression(QStringLiteral(R"(const\s+float\s+NEWLINE_COLUMNS\s*=\s*[0-9.]+)")), QStringLiteral("const float NEWLINE_COLUMNS = 40.0"));
-    body.replace(QRegularExpression(QStringLiteral(R"(const\s+float\s+GLOW_RADIUS\s*=\s*[0-9.]+)")), QStringLiteral("const float GLOW_RADIUS = 0.5"));
+    body.remove(QRegularExpression(qsl(R"(const\s+bool\s+Y_UP\s*=\s*\w+\s*;)")));
+    body.replace(QRegularExpression(qsl(R"(const\s+bool\s+DISPLAY_P3\s*=\s*true)")), qsl("const bool DISPLAY_P3 = false"));
+    body.replace(QRegularExpression(qsl(R"(const\s+float\s+NEWLINE_COLUMNS\s*=\s*[0-9.]+)")), qsl("const float NEWLINE_COLUMNS = 40.0"));
+    body.replace(QRegularExpression(qsl(R"(const\s+float\s+GLOW_RADIUS\s*=\s*[0-9.]+)")), qsl("const float GLOW_RADIUS = 0.5"));
     // How strong an effect is, from "bloom:0.6"; the built-in effects scale with it
-    const QString strength = QStringLiteral("const float MUDLET_AMOUNT = %1;\n").arg(double(amount), 0, 'f', 3);
-    const QString source = readText(QStringLiteral(":/gpuconsole/shaders/ghostty/ghostty_head.glsl")) + strength + body
-                           + readText(QStringLiteral(":/gpuconsole/shaders/ghostty/ghostty_tail.glsl"));
+    const QString strength = qsl("const float MUDLET_AMOUNT = %1;\n").arg(double(amount), 0, 'f', 3);
+    const QString source = readText(qsl(":/gpuconsole/shaders/ghostty/ghostty_head.glsl")) + strength + body + readText(qsl(":/gpuconsole/shaders/ghostty/ghostty_tail.glsl"));
     QShaderBaker baker;
     baker.setSourceString(source.toUtf8(), QShader::FragmentStage);
     baker.setGeneratedShaders({{QShader::SpirvShader, QShaderVersion(100)},
@@ -166,8 +168,11 @@ void TConsoleGpuView::buildBloom(Stage& stage)
     if (bloom->levels.empty()) {
         return;
     }
-    auto makeTarget = [this](const QSize& size, std::unique_ptr<QRhiTexture>& texture, std::unique_ptr<QRhiTextureRenderTarget>& target,
-                             std::unique_ptr<QRhiRenderPassDescriptor>& pass, std::unique_ptr<QRhiBuffer>& uniforms) {
+    auto makeTarget = [this](const QSize& size,
+                             std::unique_ptr<QRhiTexture>& texture,
+                             std::unique_ptr<QRhiTextureRenderTarget>& target,
+                             std::unique_ptr<QRhiRenderPassDescriptor>& pass,
+                             std::unique_ptr<QRhiBuffer>& uniforms) {
         texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
         texture->create();
         target.reset(rhi()->newTextureRenderTarget({texture.get()}));
@@ -193,16 +198,14 @@ void TConsoleGpuView::buildBloom(Stage& stage)
         bindings->create();
         return bindings;
     };
-    bloom->sampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None, QRhiSampler::ClampToEdge,
-                                           QRhiSampler::ClampToEdge));
+    bloom->sampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
     bloom->sampler->create();
     QRhiSampler* sampler = bloom->sampler.get();
     for (size_t i = 0; i < count; ++i) {
         Bloom::Level& level = bloom->levels[i];
         for (int read = 0; read < (i == 0 ? 2 : 1); ++read) {
             QRhiTexture* source = i == 0 ? mChainTex[read].get() : bloom->levels[i - 1].down.get();
-            level.downBindings[read] = makeBindings({Binding::uniformBuffer(0, stageFlag, level.downUniforms.get()),
-                                                     Binding::sampledTexture(1, stageFlag, source, sampler)});
+            level.downBindings[read] = makeBindings({Binding::uniformBuffer(0, stageFlag, level.downUniforms.get()), Binding::sampledTexture(1, stageFlag, source, sampler)});
         }
         if (level.up) {
             level.upBindings = makeBindings({Binding::uniformBuffer(0, stageFlag, level.upUniforms.get()),
@@ -218,13 +221,11 @@ void TConsoleGpuView::buildBloom(Stage& stage)
                                                      Binding::sampledTexture(2, stageFlag, bloom->glowAt(0), sampler)});
     }
     // One pipeline each for every level's step down and up: the levels' passes and bindings are alike
-    const QShader vertex = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb"));
+    const QShader vertex = loadShader(qsl(":/gpuconsole/shaders/console_present.vert.qsb"));
     const Bloom::Level& first = bloom->levels.front();
-    bloom->downPipeline = makePipeline(rhi(), vertex, loadShader(QStringLiteral(":/gpuconsole/shaders/bloom_down.frag.qsb")),
-                                       first.downBindings[0].get(), first.downRp.get(), 1);
+    bloom->downPipeline = makePipeline(rhi(), vertex, loadShader(qsl(":/gpuconsole/shaders/bloom_down.frag.qsb")), first.downBindings[0].get(), first.downRp.get(), 1);
     if (first.up) {
-        bloom->upPipeline = makePipeline(rhi(), vertex, loadShader(QStringLiteral(":/gpuconsole/shaders/bloom_up.frag.qsb")),
-                                         first.upBindings.get(), first.upRp.get(), 1);
+        bloom->upPipeline = makePipeline(rhi(), vertex, loadShader(qsl(":/gpuconsole/shaders/bloom_up.frag.qsb")), first.upBindings.get(), first.upRp.get(), 1);
     }
     if (!bloom->downPipeline || (first.up && !bloom->upPipeline)) {
         return;
@@ -240,8 +241,7 @@ void TConsoleGpuView::runBloom(QRhiCommandBuffer* cb, Stage& stage, int read, QR
         batch = rhi()->nextResourceUpdateBatch();
     }
     auto put = [batch](QRhiBuffer* buffer, const QSize& target, float reachX, float reachY, float first, float strength, float share) {
-        const float values[12] = {float(target.width()), float(target.height()), 0.0f, 0.0f, reachX, reachY, 0.0f, 0.0f,
-                                  first, csmBloomKnee, strength, share};
+        const float values[12] = {float(target.width()), float(target.height()), 0.0f, 0.0f, reachX, reachY, 0.0f, 0.0f, first, csmBloomKnee, strength, share};
         batch->updateDynamicBuffer(buffer, 0, sizeof(values), values);
     };
     const QSize full = mChainTex[0]->pixelSize();
@@ -277,35 +277,96 @@ void TConsoleGpuView::runBloom(QRhiCommandBuffer* cb, Stage& stage, int read, QR
     }
 }
 
+// The platform's own graphics API, or for testing another named by MUDLET_GPU_API
+QRhiWidget::Api TConsoleGpuView::chosenApi()
+{
+    const QByteArray api = qgetenv("MUDLET_GPU_API");
+    if (api == "metal") {
+        return QRhiWidget::Api::Metal;
+    }
+    if (api == "opengl") {
+        return QRhiWidget::Api::OpenGL;
+    }
+    if (api == "vulkan") {
+        return QRhiWidget::Api::Vulkan;
+    }
+    if (api == "d3d12") {
+        return QRhiWidget::Api::Direct3D12;
+    }
+#if defined(Q_OS_WIN)
+    return QRhiWidget::Api::Direct3D11;
+#elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    return QRhiWidget::Api::Metal;
+#else
+    return QRhiWidget::Api::OpenGL;
+#endif
+}
+
+// Asked before a view is made: the first one moves its whole window to compositing through this
+// API, and if that fails nothing in the window is drawn, not only the console
+bool TConsoleGpuView::available()
+{
+    static const bool result = [] {
+        switch (chosenApi()) {
+#if defined(Q_OS_WIN)
+        case QRhiWidget::Api::Direct3D11: {
+            QRhiD3D11InitParams params;
+            return QRhi::probe(QRhi::D3D11, &params);
+        }
+        case QRhiWidget::Api::Direct3D12: {
+            QRhiD3D12InitParams params;
+            return QRhi::probe(QRhi::D3D12, &params);
+        }
+#endif
+#if QT_CONFIG(metal)
+        case QRhiWidget::Api::Metal: {
+            QRhiMetalInitParams params;
+            return QRhi::probe(QRhi::Metal, &params);
+        }
+#endif
+#if QT_CONFIG(opengl)
+        case QRhiWidget::Api::OpenGL: {
+            QRhiGles2InitParams params;
+            const std::unique_ptr<QOffscreenSurface> surface(QRhiGles2InitParams::newFallbackSurface());
+            params.fallbackSurface = surface.get();
+            return QRhi::probe(QRhi::OpenGLES2, &params);
+        }
+#endif
+        case QRhiWidget::Api::Vulkan:
+            // Probing needs a Vulkan instance of its own; QRhiWidget reports a failure after all
+            return true;
+        default:
+            return false;
+        }
+    }();
+    if (!result) {
+        static bool warned = false;
+        if (!std::exchange(warned, true)) {
+            qWarning() << "TConsoleGpuView: the graphics API cannot be used here, so the console draws without the GPU";
+        }
+    }
+    return result;
+}
+
 TConsoleGpuView::TConsoleGpuView(QWidget* parent)
 : QRhiWidget(parent)
 {
     // The console underneath keeps every mouse and key event
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setFocusPolicy(Qt::NoFocus);
-    const QByteArray api = qgetenv("MUDLET_GPU_API");
-    if (api == "opengl") {
-        setApi(QRhiWidget::Api::OpenGL);
-    } else if (api == "vulkan") {
-        setApi(QRhiWidget::Api::Vulkan);
-    } else if (api == "d3d12") {
-        setApi(QRhiWidget::Api::Direct3D12);
-    }
+    connect(this, &QRhiWidget::renderFailed, this, &TConsoleGpuView::unusable);
+    setApi(chosenApi());
     mClock.start();
-    // A picture behind the text, e.g. MUDLET_CONSOLE_IMAGE=C:/pics/castle.jpg, at MUDLET_CONSOLE_IMAGE_DIM brightness
-    if (const QString path = qEnvironmentVariable("MUDLET_CONSOLE_IMAGE"); !path.isEmpty()) {
-        mBackdropSource = QImage(path);
-        bool ok = false;
-        const float dim = qEnvironmentVariable("MUDLET_CONSOLE_IMAGE_DIM").toFloat(&ok);
-        if (ok && dim >= 0.0f && dim <= 1.0f) {
-            mBackdropDim = dim;
-        }
-        if (mBackdropSource.isNull()) {
-            qWarning().noquote() << "TConsoleGpuView: could not load the console image" << path;
-        }
+}
+
+void TConsoleGpuView::setBackdrop(const QImage& image)
+{
+    if (image.cacheKey() == mBackdropImage.cacheKey()) {
+        return;
     }
-    // Effects over the text, e.g. MUDLET_CONSOLE_EFFECTS=bloom,phosphor
-    mEffectNames = qEnvironmentVariable("MUDLET_CONSOLE_EFFECTS").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    mBackdropImage = image;
+    mBackdropDirty = true;
+    update();
 }
 
 void TConsoleGpuView::setEffects(const QStringList& names)
@@ -316,7 +377,17 @@ void TConsoleGpuView::setEffects(const QStringList& names)
     update();
 }
 
-// The effects in order, then the cursor from MUDLET_CURSOR_SHADER or the built-in lantern
+void TConsoleGpuView::setCursorShader(const QString& name)
+{
+    if (name != mCursorShader) {
+        mCursorShader = name;
+        mStagesBaked = false;
+        mStagePipelinesBuilt = false;
+        update();
+    }
+}
+
+// The effects in order, then the cursor
 void TConsoleGpuView::bakeStages()
 {
     mStagesBaked = true;
@@ -339,7 +410,7 @@ void TConsoleGpuView::bakeStages()
         }
         Stage stage;
         if (name == QLatin1String("bloom")) {
-            stage.shader = loadShader(QStringLiteral(":/gpuconsole/shaders/bloom_compose.frag.qsb"));
+            stage.shader = loadShader(qsl(":/gpuconsole/shaders/bloom_compose.frag.qsb"));
             stage.bloomAmount = amount;
         } else {
             stage.shader = bakeGhosttyShader(shaderPath(name), amount);
@@ -348,10 +419,9 @@ void TConsoleGpuView::bakeStages()
             mStages.push_back(std::move(stage));
         }
     }
-    const QString cursor = qEnvironmentVariable("MUDLET_CURSOR_SHADER");
-    if (cursor != QLatin1String("none")) {
+    if (!mCursorShader.isEmpty()) {
         Stage stage;
-        stage.shader = bakeGhosttyShader(cursor.isEmpty() ? shaderPath(QStringLiteral("lantern-cursor")) : cursor);
+        stage.shader = bakeGhosttyShader(shaderPath(mCursorShader));
         stage.cursor = true;
         if (stage.shader.isValid()) {
             mStages.push_back(std::move(stage));
@@ -363,7 +433,7 @@ void TConsoleGpuView::bakeStages()
 void TConsoleGpuView::buildStagePipelines()
 {
     mStagePipelinesBuilt = true;
-    const QShader vertex = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb"));
+    const QShader vertex = loadShader(qsl(":/gpuconsole/shaders/console_present.vert.qsb"));
     // A stage whose pipeline cannot be made is left out, and the rest made again: which one is last may change
     for (bool failed = true; failed;) {
         failed = false;
@@ -375,35 +445,38 @@ void TConsoleGpuView::buildStagePipelines()
                 buildBloom(stage);
                 bindings = stage.bloom ? stage.bloom->composeBindings[0].get() : nullptr;
             }
-            stage.pipeline = bindings ? makePipeline(rhi(), vertex, stage.shader, bindings,
-                                                     last ? renderTarget()->renderPassDescriptor() : mChainRp[0].get(), last ? sampleCount() : 1)
-                                      : nullptr;
+            stage.pipeline = bindings ? makePipeline(rhi(), vertex, stage.shader, bindings, last ? renderTarget()->renderPassDescriptor() : mChainRp[0].get(), last ? sampleCount() : 1) : nullptr;
             failed = failed || !stage.pipeline;
         }
         if (failed) {
             qWarning() << "TConsoleGpuView: an effect could not be set up and is left out";
-            mStages.erase(std::remove_if(mStages.begin(), mStages.end(), [](const Stage& stage) { return !stage.pipeline; }), mStages.end());
+            mStages.erase(std::remove_if(mStages.begin(),
+                                         mStages.end(),
+                                         [](const Stage& stage) {
+                                             return !stage.pipeline;
+                                         }),
+                          mStages.end());
         }
     }
 }
 
-// The picture scaled to cover the frame, cropped evenly, and this view's part of it cut out, at device pixels
-void TConsoleGpuView::prepareBackdrop(const QSize& size, QRhiResourceUpdateBatch* batch)
+void TConsoleGpuView::uploadBackdrop(QRhiResourceUpdateBatch* batch)
 {
-    const QRect frame = mBackdropFrame.isEmpty() ? QRect(QPoint(0, 0), size) : mBackdropFrame;
-    if (mBackdropSource.isNull() || size.isEmpty() || (mBackdrop && mBackdropFor == size && mBackdropCutFrame == frame)) {
+    if (!mBackdropDirty) {
         return;
     }
-    mBackdropFor = size;
-    mBackdropCutFrame = frame;
-    const QImage scaled = mBackdropSource.scaled(frame.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    const int left = (scaled.width() - frame.width()) / 2 - frame.x();
-    const int top = (scaled.height() - frame.height()) / 2 - frame.y();
-    const QImage cropped = scaled.copy(left, top, size.width(), size.height()).convertToFormat(QImage::Format_RGBA8888);
-    mBackdrop.reset(rhi()->newTexture(QRhiTexture::RGBA8, size));
-    mBackdrop->create();
-    batch->uploadTexture(mBackdrop.get(), cropped);
-    bindRing();
+    mBackdropDirty = false;
+    if (mBackdropImage.isNull()) {
+        mBackdrop.reset();
+        bindRing();
+        return;
+    }
+    if (!mBackdrop || mBackdrop->pixelSize() != mBackdropImage.size()) {
+        mBackdrop.reset(rhi()->newTexture(QRhiTexture::RGBA8, mBackdropImage.size()));
+        mBackdrop->create();
+        bindRing();
+    }
+    batch->uploadTexture(mBackdrop.get(), mBackdropImage.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
 }
 
 void TConsoleGpuView::setCursor(const QRectF& rect, const QColor& color, const QColor& textColor, const QColor& foreground, const QColor& background, bool focused)
@@ -450,8 +523,7 @@ void TConsoleGpuView::ensureOffscreen(const QSize& size)
     }
     for (int i = 0; i < 2; ++i) {
         mChainRt[i].reset();
-        mChainTex[i].reset(rhi()->newTexture(QRhiTexture::RGBA8, size, 1,
-                                             QRhiTexture::RenderTarget | QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+        mChainTex[i].reset(rhi()->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
         mChainTex[i]->create();
         mChainRt[i].reset(rhi()->newTextureRenderTarget({mChainTex[i].get()}));
         mChainRp[i].reset(mChainRt[i]->newCompatibleRenderPassDescriptor());
@@ -462,10 +534,8 @@ void TConsoleGpuView::ensureOffscreen(const QSize& size)
         for (int read = 0; read < 2; ++read) {
             auto& bindings = mStageBindings[effect][read];
             bindings.reset(rhi()->newShaderResourceBindings());
-            bindings->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage,
-                                                                            effect ? mEffectUniforms.get() : mCursorUniforms.get()),
-                                   QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, mChainTex[read].get(),
-                                                                             mChainSampler.get())});
+            bindings->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage, effect ? mEffectUniforms.get() : mCursorUniforms.get()),
+                                   QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, mChainTex[read].get(), mChainSampler.get())});
             bindings->create();
         }
     }
@@ -498,8 +568,7 @@ void TConsoleGpuView::queueRows(const QImage& source, int sourceRow, int ringRow
         return;
     }
     const qsizetype stride = source.bytesPerLine();
-    mUploads.push_back({ringRow, rows, source.width(), int(stride),
-                        QByteArray(reinterpret_cast<const char*>(source.constScanLine(sourceRow)), rows * stride)});
+    mUploads.push_back({ringRow, rows, source.width(), int(stride), QByteArray(reinterpret_cast<const char*>(source.constScanLine(sourceRow)), rows * stride)});
 }
 
 void TConsoleGpuView::moveRows(int from, int to, int rows)
@@ -554,8 +623,7 @@ void TConsoleGpuView::presentTransient(const QImage& ring, const QImage& scratch
 void TConsoleGpuView::setOverlay(const QImage& image, int top)
 {
     // Unchanged on most frames, so it is only sent when it differs
-    if (top == mOverlayTop && image.size() == mOverlayImage.size()
-        && (image.isNull() || std::memcmp(image.constBits(), mOverlayImage.constBits(), image.sizeInBytes()) == 0)) {
+    if (top == mOverlayTop && image.size() == mOverlayImage.size() && (image.isNull() || std::memcmp(image.constBits(), mOverlayImage.constBits(), image.sizeInBytes()) == 0)) {
         return;
     }
     mOverlayImage = image;
@@ -589,15 +657,22 @@ void TConsoleGpuView::initialize(QRhiCommandBuffer*)
         // a texture of the wrong size until the first frame arrives
         mNeedsAll = true;
     }
-    const QShader vertex = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb"));
-    const QShader present = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.frag.qsb"));
+    const QShader vertex = loadShader(qsl(":/gpuconsole/shaders/console_present.vert.qsb"));
+    const QShader present = loadShader(qsl(":/gpuconsole/shaders/console_present.frag.qsb"));
     // The widget's render pass can be a new one after a resize
     mPipeline = makePipeline(rhi(), vertex, present, mBindings.get(), renderTarget()->renderPassDescriptor(), sampleCount());
     mStagePipelinesBuilt = false;
+    if (!mPipeline) {
+        qWarning() << "TConsoleGpuView: the console's shaders could not be set up, so it draws without the GPU";
+        emit unusable();
+    }
 }
 
 void TConsoleGpuView::render(QRhiCommandBuffer* cb)
 {
+    if (!mPipeline) {
+        return;
+    }
     QRhiResourceUpdateBatch* batch = rhi()->nextResourceUpdateBatch();
     if (!mRingSize.isEmpty() && mRing->pixelSize() != mRingSize) {
         mRing.reset(rhi()->newTexture(QRhiTexture::RGBA8, mRingSize));
@@ -657,13 +732,30 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
     const float overlayRows = mOverlayImage.isNull() ? 0.0f : float(mOverlayImage.height());
 
     const QSize target = renderTarget()->pixelSize();
-    prepareBackdrop(target, batch);
-    // The cached screen is RGB32: its bytes are blue, green, red, which the shader swaps back
-    const float uniforms[20] = {float(mRingTop), float(mWindowRows), float(mRingSize.width()), rhi()->isYUpInFramebuffer() ? 1.0f : 0.0f,
-                                float(target.height()), 0.0f, 0.0f, 0.0f,
-                                float(mClearColor.redF()), float(mClearColor.greenF()), float(mClearColor.blueF()), 1.0f,
-                                float(mOverlayTop), overlayRows, float(mOverlayImage.width()), 0.0f,
-                                mBackdrop ? 1.0f : 0.0f, mBackdropDim, 0.0f, 0.0f};
+    uploadBackdrop(batch);
+    // The cached screen is RGB32, or premultiplied ARGB32 when what is behind it shows through: its bytes are
+    // blue, green, red, alpha, which the shader swaps back. The clear colour goes premultiplied too.
+    const float clearAlpha = float(mClearColor.alphaF());
+    const float uniforms[20] = {float(mRingTop),
+                                float(mWindowRows),
+                                float(mRingSize.width()),
+                                rhi()->isYUpInFramebuffer() ? 1.0f : 0.0f,
+                                float(target.height()),
+                                0.0f,
+                                0.0f,
+                                0.0f,
+                                float(mClearColor.redF()) * clearAlpha,
+                                float(mClearColor.greenF()) * clearAlpha,
+                                float(mClearColor.blueF()) * clearAlpha,
+                                clearAlpha,
+                                float(mOverlayTop),
+                                overlayRows,
+                                float(mOverlayImage.width()),
+                                0.0f,
+                                mBackdrop ? 1.0f : 0.0f,
+                                0.0f,
+                                0.0f,
+                                0.0f};
     batch->updateDynamicBuffer(mUniforms.get(), 0, sizeof(uniforms), uniforms);
     const QRhiViewport viewport(0, 0, float(target.width()), float(target.height()));
     if (!mStagesBaked) {
@@ -672,11 +764,13 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
     if (!mStages.empty()) {
         ensureOffscreen(target);
         if (!mOffscreenPipeline) {
-            mOffscreenPipeline = makePipeline(rhi(), loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb")),
-                                              loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.frag.qsb")), mBindings.get(),
-                                              mChainRp[0].get(), 1);
+            mOffscreenPipeline = makePipeline(
+                    rhi(), loadShader(qsl(":/gpuconsole/shaders/console_present.vert.qsb")), loadShader(qsl(":/gpuconsole/shaders/console_present.frag.qsb")), mBindings.get(), mChainRp[0].get(), 1);
         }
-        if (!mStagePipelinesBuilt) {
+        if (!mOffscreenPipeline) {
+            qWarning() << "TConsoleGpuView: the effects could not be set up and are left out";
+            mStages.clear();
+        } else if (!mStagePipelinesBuilt) {
             buildStagePipelines();
         }
     }
@@ -779,7 +873,7 @@ void TConsoleGpuView::releaseResources()
     mOverlay.reset();
     mOverlayDirty = !mOverlayImage.isNull();
     mBackdrop.reset();
-    mBackdropFor = QSize();
+    mBackdropDirty = !mBackdropImage.isNull();
     mScratch.reset();
     mSampler.reset();
     mUniforms.reset();

@@ -7663,13 +7663,13 @@ void TBuffer::holdPromptLine()
 {
     static const bool wanted = qEnvironmentVariableIntValue("MUDLET_INLINE_INPUT") == 1 && qEnvironmentVariable("MUDLET_KEEP_PROMPTS") != QLatin1String("1");
     const int line = mPreTriggerPassLineNumber;
-    // Login questions ("Name:", "Password:") stay: only prompts once the game sends character or room data
-    if (!wanted || !mpModel || !mpHost || !mpHost->mGameDataSeen || mpHost->mainConsoleModelOrNull() != mpModel || line < 0 || line >= promptBuffer.size()
-        || !promptBuffer.at(line) || line >= static_cast<int>(buffer.size())) {
+    if (!wanted || !mpModel || !mpHost || mpHost->mainConsoleModelOrNull() != mpModel || line < 0 || line >= promptBuffer.size() || !promptBuffer.at(line)
+        || line >= static_cast<int>(buffer.size())) {
         return;
     }
     mpModel->mHeldPromptText = lineBuffer.at(line);
     mpModel->mHeldPromptFormat = buffer.at(line);
+    mpModel->notePromptHeld();
     const QPoint cursor = mpModel->mUserCursor;
     mpModel->mUserCursor = QPoint(0, line);
     mpModel->deleteLineAtCursor();

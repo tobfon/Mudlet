@@ -174,6 +174,8 @@ public:
     void stepTextSize(int steps);
     void resetTextSize();
     bool setConsoleBackgroundImage(const QString&, int);
+    // Tells the main console's panes that what shows behind their text changed
+    void backdropChanged();
     bool resetConsoleBackgroundImage();
     bool setWindowBackgroundImage(const QString&, int);
     bool resetWindowBackgroundImage();

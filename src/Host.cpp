@@ -2821,6 +2821,10 @@ void Host::send(QString cmd, bool wantPrint, bool dontExpandAliases)
         }
 
         consoleFrontend()->requestRepaintAfterCommand();
+    } else if (mIsRemoteEchoingActive && mpMainConsoleModel) {
+        // An answer the game hides (a password) is not echoed, but the question it answered goes back
+        mpMainConsoleModel->releaseHeldPrompt();
+        consoleFrontend()->requestRepaintAfterCommand();
     }
 
     QStringList commandList;
@@ -7151,6 +7155,14 @@ void Host::setCompactInputLine(const bool state)
     }
 }
 
+void Host::setConsoleEffects(const QString& effects)
+{
+    if (mConsoleEffects != effects) {
+        mConsoleEffects = effects;
+        consoleFrontend()->setConsoleEffects(effects);
+    }
+}
+
 QPair<bool, QStringList> Host::getLines(const QString& windowName, const int lineFrom, const int lineTo)
 {
     auto pModel = consoleModelNamed(windowName);
@@ -9078,7 +9090,8 @@ const QSet<QString> Host::mValidExperiments = {qsl("experiment.rendering.origina
                                                qsl("experiment.rendering.more-transparent"),
                                                qsl("experiment.3dmap.modernmapper"),
                                                qsl("experiment.render-in-out-exits"),
-                                               qsl("experiment.3d-player-icon")};
+                                               qsl("experiment.3d-player-icon"),
+                                               qsl("experiment.gpu-console")};
 
 bool Host::experimentEnabled(const QString& experimentKey) const
 {
@@ -9103,6 +9116,10 @@ std::pair<bool, QString> Host::setExperimentEnabled(const QString& experimentKey
         mExperiments[experimentKey] = true;
     } else {
         mExperiments[experimentKey] = false;
+    }
+
+    if (experimentKey == qsl("experiment.gpu-console")) {
+        consoleFrontend()->setGpuConsole(enabled);
     }
 
 #if defined(INCLUDE_3DMAPPER)

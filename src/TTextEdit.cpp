@@ -54,9 +54,6 @@
 #include <cstring>
 #include <span>
 #include <QResizeEvent>
-#include <QDateTime>
-#include <QFile>
-#include <QTextStream>
 #include <QtEvents>
 #include <QtGlobal>
 #include <QtMath>
@@ -768,42 +765,8 @@ TChar TTextEdit::timeStampCharStyle() const
     return TChar(QColor(200, 150, 0), mpConsole->getConsoleBgColor());
 }
 
-namespace {
-// PERF PROBE: adds the time from construction to destruction to a total
-struct NsTimer
-{
-    qint64& total;
-    QElapsedTimer timer;
-    explicit NsTimer(qint64& into) : total(into) { timer.start(); }
-    ~NsTimer() { total += timer.nsecsElapsed(); }
-    Q_DISABLE_COPY_MOVE(NsTimer)
-};
-} // namespace
-
-void TTextEdit::writePaintTiming(const qint64 totalNs)
-{
-    static const QString path = qEnvironmentVariable("MUDLET_PAINT_TIMING");
-    static QFile file(path);
-    if (path.isEmpty() || mpConsole->getType() != TConsole::MainConsole || mIsLowerPane) {
-        return;
-    }
-    if (!file.isOpen()) {
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-            return;
-        }
-        QTextStream(&file) << "ms,total_us,layout_us,paint_us,blit_us,rows,layouts,width,height,dpr,lines_total\n";
-    }
-    QTextStream(&file) << QDateTime::currentMSecsSinceEpoch() << ',' << totalNs / 1000 << ',' << mPaintTiming.layoutNs / 1000 << ','
-                       << mPaintTiming.paintNs / 1000 << ',' << mPaintTiming.blitNs / 1000 << ',' << mPaintTiming.rows << ','
-                       << mPaintTiming.layouts << ',' << width() << ',' << height() << ',' << devicePixelRatioF() << ','
-                       << mpBuffer->linesAddedTotal() << '\n';
-    file.flush();
-}
-
 void TTextEdit::layoutLine(int lineNumber, int lineOfScreen, const TChar& timeStampStyle, LineLayout& layout, int* offset) const
 {
-    const NsTimer probe(mPaintTiming.layoutNs);
-    ++mPaintTiming.layouts;
     layout.clear();
     QPoint cursor(-mCursorX, lineOfScreen);
     // References rather than copies: the layout keeps views into these strings.
@@ -860,7 +823,6 @@ void TTextEdit::layoutLine(int lineNumber, int lineOfScreen, const TChar& timeSt
 
 void TTextEdit::paintBackgrounds(QPainter& painter, const LineLayout& layout, const QRect& cleared, const QColor& clearedTo) const
 {
-    const NsTimer probe(mPaintTiming.paintNs);
     for (const GraphemeRun& run : layout) {
         // Filling a cell just cleared to its own color changes nothing, as long as
         // no ink has been painted into it since, which is for the caller to ensure.
@@ -873,7 +835,6 @@ void TTextEdit::paintBackgrounds(QPainter& painter, const LineLayout& layout, co
 
 int TTextEdit::paintForegrounds(QPainter& painter, TGlyphCache& glyphCache, const LineLayout& layout, const QRect& clip) const
 {
-    const NsTimer probe(mPaintTiming.paintNs);
     int inkBottom = std::numeric_limits<int>::min();
     if (layout.empty()) {
         return inkBottom;
@@ -1603,14 +1564,90 @@ void TTextEdit::slideScreenWindow(const int deviceRows)
     mScreenTop = newTop;
 }
 
-// The main console's panes, while MUDLET_GPU_CONSOLE=1 asks for it
+// The main console's panes, while the profile asks for it; MUDLET_GPU_CONSOLE=1 or 0 overrides that for testing
 bool TTextEdit::gpuConsoleWanted() const
 {
 #if defined(INCLUDE_GPU_CONSOLE)
-    static const bool asked = qEnvironmentVariableIntValue("MUDLET_GPU_CONSOLE") == 1;
-    return asked && mpConsole && mpConsole->getType() == TConsole::MainConsole;
+    if (smGpuConsoleFailed || !mpConsole || mpConsole->getType() != TConsole::MainConsole) {
+        return false;
+    }
+    const int forced = gpuConsoleForced();
+    return forced < 0 ? mpHost->getGpuConsole() : forced == 1;
 #else
     return false;
+#endif
+}
+
+int TTextEdit::gpuConsoleForced()
+{
+    static const QByteArray forced = qgetenv("MUDLET_GPU_CONSOLE");
+    return forced.isEmpty() ? -1 : forced == "1" ? 1 : 0;
+}
+
+// The profile's effects; MUDLET_CONSOLE_EFFECTS overrides them for testing
+QStringList TTextEdit::consoleEffects() const
+{
+    static const bool forced = qEnvironmentVariableIsSet("MUDLET_CONSOLE_EFFECTS");
+    const QString effects = forced ? qEnvironmentVariable("MUDLET_CONSOLE_EFFECTS") : mpHost->getConsoleEffects();
+    return effects.split(QLatin1Char(','), Qt::SkipEmptyParts);
+}
+
+void TTextEdit::gpuConsoleChanged()
+{
+    forceUpdate();
+}
+
+void TTextEdit::backdropChanged()
+{
+    mGpuBackdropStale = true;
+    update();
+}
+
+// What Qt draws behind this pane where its text is see-through: each enclosing widget's own background and
+// every widget stacked below the next one down, as a picture behind the main display or the whole window,
+// or a label placed under the console
+QImage TTextEdit::renderWhatIsBehind(const QSize& pixels, const qreal dpr) const
+{
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(dpr);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    QWidget* top = window();
+    QList<QWidget*> chain;
+    for (QWidget* pLevel = parentWidget(); pLevel; pLevel = pLevel->isWindow() ? nullptr : pLevel->parentWidget()) {
+        chain.prepend(pLevel);
+    }
+    const QRect area(mapTo(top, QPoint(0, 0)), size());
+    for (qsizetype i = 0; i < chain.size(); ++i) {
+        QWidget* pLevel = chain.at(i);
+        const QPoint levelOrigin = pLevel->mapTo(top, QPoint(0, 0));
+        pLevel->render(&painter, levelOrigin - area.topLeft(), QRegion(area.translated(-levelOrigin)), QWidget::DrawWindowBackground);
+        const QObject* pNext = i + 1 < chain.size() ? chain.at(i + 1) : static_cast<const QObject*>(this);
+        for (QObject* pChild : pLevel->children()) {
+            if (pChild == pNext) {
+                break;
+            }
+            auto* pBelow = qobject_cast<QWidget*>(pChild);
+            // Another pane is never under this one, and painting it would run its own frame
+            if (!pBelow || pBelow->isWindow() || !pBelow->isVisible() || qobject_cast<TTextEdit*>(pBelow)) {
+                continue;
+            }
+            const QRect belowArea(pBelow->mapTo(top, QPoint(0, 0)), pBelow->size());
+            if (!belowArea.intersects(area)) {
+                continue;
+            }
+            pBelow->render(&painter, belowArea.topLeft() - area.topLeft(), QRegion(area.translated(-belowArea.topLeft())), QWidget::DrawWindowBackground | QWidget::DrawChildren);
+        }
+    }
+    return image;
+}
+
+void TTextEdit::consoleEffectsChanged()
+{
+#if defined(INCLUDE_GPU_CONSOLE)
+    if (mpGpuView) {
+        mpGpuView->setEffects(consoleEffects());
+    }
 #endif
 }
 
@@ -1645,8 +1682,7 @@ QColor TTextEdit::inlineInputColor()
 // Only the pane showing the end of the buffer has the prompt on it
 bool TTextEdit::inlineInputWanted() const
 {
-    return inlineInputAsked() && mpConsole && mpConsole->getType() == TConsole::MainConsole && mpConsole->mpCommandLine
-           && (mIsLowerPane || mIsTailMode);
+    return inlineInputAsked() && mpConsole && mpConsole->getType() == TConsole::MainConsole && mpConsole->mpCommandLine && (mIsLowerPane || mIsTailMode);
 }
 
 // The line the input follows: a prompt still awaiting its command, as the echo goes
@@ -1685,23 +1721,26 @@ void TTextEdit::paintInputChrome(QPainter& p, int row) const
     rule.setColorAt(1.0, clear);
     p.fillRect(QRectF(0, top, width(), hairline), rule);
 
-    // The badge: a pentagon pointing right, lit from above
-    const qreal h = mFontHeight * 0.62;
-    const qreal y = top + (mFontHeight - h) / 2.0;
-    const qreal x = mFontWidth * 0.2;
-    const qreal w = mFontWidth * 1.45;
-    const qreal tip = h * 0.45;
+    // The badge: a fat chevron pointing right, lit from above
+    static const QColor chevron(qEnvironmentVariable("MUDLET_PROMPT_CHEVRON", qsl("#3cc8b4")));
+    const QPoint cell = mInputBadgeCell.x() >= 0 ? mInputBadgeCell : QPoint(0, row);
+    const qreal h = mFontHeight * 0.7;
+    const qreal y = cell.y() * mFontHeight + (mFontHeight - h) / 2.0;
+    const qreal x = (cell.x() + 0.35) * mFontWidth;
+    const qreal w = mFontWidth * 1.25;
+    const qreal thick = w * 0.5;
     QPainterPath badge;
     badge.moveTo(x, y);
-    badge.lineTo(x + w - tip, y);
+    badge.lineTo(x + thick, y);
     badge.lineTo(x + w, y + h / 2.0);
-    badge.lineTo(x + w - tip, y + h);
+    badge.lineTo(x + thick, y + h);
     badge.lineTo(x, y + h);
+    badge.lineTo(x + w - thick, y + h / 2.0);
     badge.closeSubpath();
     QLinearGradient shine(0, y, 0, y + h);
-    shine.setColorAt(0.0, inlineInputColor());
-    shine.setColorAt(0.5, gold);
-    shine.setColorAt(1.0, gold.darker(135));
+    shine.setColorAt(0.0, chevron.lighter(140));
+    shine.setColorAt(0.5, chevron);
+    shine.setColorAt(1.0, chevron.darker(135));
     p.setPen(Qt::NoPen);
     p.fillPath(badge, shine);
     p.restore();
@@ -1717,28 +1756,58 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
     }
     mInputRow = row;
     mInputLayout.clear();
-    // The input follows a drawn prompt badge, two cells wide
-    const int column = 2;
 
     const bool searching = mpConsole->inlineSearchActive();
     TCommandLine* pCommandLine = mpConsole->mpCommandLine;
-    mInputText = pCommandLine->toPlainText();
+    // A game prompt held out of the buffer goes ahead of the input, so a question it asks stays in view;
+    // the badge drawn after it stands in for a closing '>'
+    const TConsoleModel& model = mpConsole->model();
+    QString prompt = model.mHeldPromptText;
+    while (!prompt.isEmpty() && prompt.back().isSpace()) {
+        prompt.chop(1);
+    }
+    if (prompt.endsWith(QLatin1Char('>'))) {
+        prompt.chop(1);
+    } else if (!prompt.isEmpty()) {
+        prompt.append(QChar::Space);
+    }
+    const int promptSize = static_cast<int>(prompt.size());
+    mInputText = prompt + pCommandLine->toPlainText();
     const QTextCursor textCursor = pCommandLine->textCursor();
     // While searching the caret is in the search box, drawn over the text above
-    const int caret = searching ? -1 : textCursor.position();
-    const int selectionStart = searching ? 0 : textCursor.selectionStart();
-    const int selectionEnd = searching ? 0 : textCursor.selectionEnd();
+    const int caret = searching ? -1 : textCursor.position() + promptSize;
+    const int selectionStart = searching ? 0 : textCursor.selectionStart() + promptSize;
+    const int selectionEnd = searching ? 0 : textCursor.selectionEnd() + promptSize;
     // Typed text in a lighter shade of the caret's gold
     const QColor inputColor = inlineInputColor();
     const TChar style(inputColor, mpConsole->getConsoleBgColor());
+    // The input line's own tints (the part that would run an alias), at their places after the prompt
+    struct Tint {
+        int start;
+        int end;
+        TChar look;
+    };
+    std::vector<Tint> tints;
+    for (const QTextEdit::ExtraSelection& selection : pCommandLine->extraSelections()) {
+        const QTextCharFormat& format = selection.format;
+        if (!format.hasProperty(QTextFormat::BackgroundBrush) && !format.hasProperty(QTextFormat::ForegroundBrush)) {
+            continue;
+        }
+        const QColor fg = format.hasProperty(QTextFormat::ForegroundBrush) ? format.foreground().color() : inputColor;
+        const QColor bg = format.hasProperty(QTextFormat::BackgroundBrush) ? format.background().color() : mpConsole->getConsoleBgColor();
+        tints.push_back({selection.cursor.selectionStart() + promptSize, selection.cursor.selectionEnd() + promptSize, TChar(fg, bg)});
+    }
+    const auto promptStyle = [&model, &style](int index) {
+        const TLineFormat& format = model.mHeldPromptFormat;
+        return index < static_cast<int>(format.size()) ? TChar(format.begin()[index].foreground(), format.begin()[index].background()) : style;
+    };
     const QColor reversedFg = QColor(mpConsole->getConsoleBgColor().rgb());
     // Never matches mCaretLine, so the console's own caret leaves these cells alone
     constexpr int notABufferLine = std::numeric_limits<int>::min();
 
     const QColor caretColor = inlineCaretColor();
     const QColor consoleBg = mpConsole->getConsoleBgColor();
-    const QColor selectionColor((caretColor.red() + 3 * consoleBg.red()) / 4, (caretColor.green() + 3 * consoleBg.green()) / 4,
-                                (caretColor.blue() + 3 * consoleBg.blue()) / 4);
+    const QColor selectionColor((caretColor.red() + 3 * consoleBg.red()) / 4, (caretColor.green() + 3 * consoleBg.green()) / 4, (caretColor.blue() + 3 * consoleBg.blue()) / 4);
     auto pushCaretBlock = [this, &caretColor](const QPoint& cell) {
         GraphemeRun caretRun;
         caretRun.textRect = QRect(cell.x() * mFontWidth, cell.y() * mFontHeight, mFontWidth, mFontHeight);
@@ -1746,13 +1815,31 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
         caretRun.fillsBackground = true;
         mInputLayout.push_back(std::move(caretRun));
     };
-    QPoint cursor(column, row);
+    QPoint cursor(0, row);
+    // The badge is two cells wide, between the prompt and the typed text
+    mInputBadgeCell = QPoint(-1, -1);
+    const auto placeBadge = [this, &cursor]() {
+        if (mInputBadgeCell.x() >= 0) {
+            return;
+        }
+        if (cursor.x() > 0 && cursor.x() + 2 > mScreenWidth) {
+            cursor = QPoint(0, cursor.y() + 1);
+        }
+        mInputBadgeCell = cursor;
+        cursor.setX(cursor.x() + 2);
+    };
+    if (promptSize == 0) {
+        placeBadge();
+    }
     QPoint caretCell = cursor;
     QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, mInputText);
     for (int index = 0, total = mInputText.size(); index < total;) {
         const int next = boundaries.toNextBoundary();
         if (next <= index) {
             break;
+        }
+        if (index >= promptSize) {
+            placeBadge();
         }
         const bool caretHere = caret >= index && caret < next;
         // A line feed in a multi-line command starts the next row
@@ -1767,15 +1854,27 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
         }
         const QStringView grapheme = QStringView(mInputText).sliced(index, next - index);
         const size_t before = mInputLayout.size();
-        int width = layoutGrapheme(mInputLayout, cursor, grapheme, cursor.x(), notABufferLine, style);
+        TChar look = index < promptSize ? promptStyle(index) : style;
+        bool tinted = false;
+        for (const Tint& tint : tints) {
+            if (index >= tint.start && index < tint.end) {
+                look = tint.look;
+                tinted = true;
+            }
+        }
+        int width = layoutGrapheme(mInputLayout, cursor, grapheme, cursor.x(), notABufferLine, look);
         // Wrapped at the console's width, as the game's own lines are
         if (cursor.x() > 0 && cursor.x() + width > mScreenWidth) {
             mInputLayout.erase(mInputLayout.begin() + static_cast<std::ptrdiff_t>(before), mInputLayout.end());
             cursor = QPoint(0, cursor.y() + 1);
-            width = layoutGrapheme(mInputLayout, cursor, grapheme, cursor.x(), notABufferLine, style);
+            width = layoutGrapheme(mInputLayout, cursor, grapheme, cursor.x(), notABufferLine, look);
         }
         if (caretHere) {
             caretCell = cursor;
+        }
+        for (size_t i = before; tinted && i < mInputLayout.size(); ++i) {
+            mInputLayout[i].bgColor = look.background();
+            mInputLayout[i].fillsBackground = true;
         }
         // The caret is a solid block; a selection only tints the cells behind the text
         const bool selected = !caretHere && index >= selectionStart && index < selectionEnd;
@@ -1789,6 +1888,7 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
         cursor.setX(cursor.x() + width);
         index = next;
     }
+    placeBadge();
     if (caret >= mInputText.size()) {
         if (cursor.x() >= mScreenWidth) {
             cursor = QPoint(0, cursor.y() + 1);
@@ -1809,13 +1909,11 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
         const int boxColumns = std::clamp(static_cast<int>(query.size()) + 9, 24, std::max(24, mScreenWidth - 4));
         const int boxLeft = std::max(0, mScreenWidth - boxColumns - 1);
         searchBox = QRectF(boxLeft * mFontWidth - mFontWidth * 0.4, boxRow * mFontHeight - 3, (boxColumns + 0.8) * mFontWidth, mFontHeight + 6);
-        boxColor = QColor((consoleBg.red() * 5 + caretColor.red()) / 6, (consoleBg.green() * 5 + caretColor.green()) / 6,
-                          (consoleBg.blue() * 5 + caretColor.blue()) / 6);
-        const QColor labelColor((inputColor.red() + consoleBg.red()) / 2, (inputColor.green() + consoleBg.green()) / 2,
-                                (inputColor.blue() + consoleBg.blue()) / 2);
+        boxColor = QColor((consoleBg.red() * 5 + caretColor.red()) / 6, (consoleBg.green() * 5 + caretColor.green()) / 6, (consoleBg.blue() * 5 + caretColor.blue()) / 6);
+        const QColor labelColor((inputColor.red() + consoleBg.red()) / 2, (inputColor.green() + consoleBg.green()) / 2, (inputColor.blue() + consoleBg.blue()) / 2);
         // The layout borrows the text it lays out, so it is kept in a member until painted
         const int labelSize = 5;
-        mSearchText = QStringLiteral("find ") + query;
+        mSearchText = qsl("find ") + query;
         const int searchCaret = pSearch->cursorPosition() + labelSize;
         const int searchSelStart = pSearch->hasSelectedText() ? pSearch->selectionStart() + labelSize : 0;
         const int searchSelEnd = pSearch->hasSelectedText() ? searchSelStart + static_cast<int>(pSearch->selectedText().size()) : 0;
@@ -1860,7 +1958,9 @@ void TTextEdit::buildInlineInput(const QImage& screen, const QImage* transient, 
     const int lastRow = std::max(cursor.y(), row);
     if (lastRow - row != mInputExtraRows) {
         mInputExtraRows = lastRow - row;
-        QTimer::singleShot(0, this, [this] { forceUpdate(); });
+        QTimer::singleShot(0, this, [this] {
+            forceUpdate();
+        });
     }
 
     // The input's rows and the one below, which its descenders reach into, and the search box above
@@ -2137,7 +2237,6 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
             break;
         }
         layoutLine(i + lineOffset, i, timeStampStyle, mCurrentLineLayout, &mScreenOffset);
-        ++mPaintTiming.rows;
         QRect stillClear = deleteRect;
         stillClear.setTop(std::max(deleteRect.top(), inkBottom));
         paintBackgrounds(p, mCurrentLineLayout, stillClear, clearColor);
@@ -2186,15 +2285,50 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
         mInputRow = -1;
     }
 #if defined(INCLUDE_GPU_CONSOLE)
-    const bool gpuWanted = opaque && gpuConsoleWanted();
+    const bool gpuWanted = gpuConsoleWanted();
     if (gpuWanted && !mpGpuView && !mGpuViewPending) {
         // Adding it switches the window to compositing through the GPU, which
         // recreates the window: not something to do in the middle of a paint
         mGpuViewPending = true;
         QTimer::singleShot(0, this, [this] {
             mGpuViewPending = false;
-            if (!mpGpuView) {
+            if (!mpGpuView && !smGpuConsoleFailed && !TConsoleGpuView::available()) {
+                smGpuConsoleFailed = true;
+                forceUpdate();
+            }
+            if (!mpGpuView && !smGpuConsoleFailed) {
                 mpGpuView = new TConsoleGpuView(nullptr);
+                // Queued: the view reports from inside its own drawing
+                connect(
+                        mpGpuView,
+                        &TConsoleGpuView::unusable,
+                        this,
+                        [this] {
+                            smGpuConsoleFailed = true;
+                            if (mpGpuView) {
+                                mpGpuView->deleteLater();
+                                mpGpuView = nullptr;
+                            }
+                            forceUpdate();
+                            // A lost device (a driver reset, waking from sleep) can be a passing thing: tried again a few times
+                            constexpr int retries = 3;
+                            if (++smGpuConsoleFailures <= retries) {
+                                qWarning() << "TTextEdit: the GPU console stopped drawing; the console draws without it and tries again shortly";
+                                QTimer::singleShot(5000, this, [this] {
+                                    smGpuConsoleFailed = false;
+                                    forceUpdate();
+                                });
+                            } else {
+                                qWarning() << "TTextEdit: the GPU console stopped drawing too often and is left off";
+                            }
+                        },
+                        Qt::QueuedConnection);
+                mpGpuView->setEffects(consoleEffects());
+                // Only the input drawn at the prompt has a caret for a cursor shader to draw
+                if (inlineInputAsked()) {
+                    const QString cursor = qEnvironmentVariable("MUDLET_CURSOR_SHADER", qsl("lantern-cursor"));
+                    mpGpuView->setCursorShader(cursor == QLatin1String("none") ? QString() : cursor);
+                }
                 mpGpuView->setParent(this);
                 mpGpuView->setGeometry(rect());
                 mpGpuView->hide();
@@ -2212,7 +2346,6 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
 #endif
     if (viaGpu) {
 #if defined(INCLUDE_GPU_CONSOLE)
-        const NsTimer probe(mPaintTiming.blitNs);
         // The painted band, with the row above for ink reaching up out of it
         const int windowRows = surfaceSize.height();
         int bandTop = deleteRect.top() - mFontHeight;
@@ -2230,19 +2363,22 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
         if (mScreenRingMove[2] > 0) {
             mpGpuView->moveRows(mScreenRingMove[0], mScreenRingMove[1], mScreenRingMove[2]);
         }
-        if (QWidget* frameWidget = parentWidget()) {
-            const QPoint origin = mapFrom(frameWidget, QPoint(0, 0));
-            mpGpuView->setBackdropFrame(QRect(qRound(origin.x() * dpr), qRound(origin.y() * dpr), qRound(frameWidget->width() * dpr),
-                                              qRound(frameWidget->height() * dpr)));
+        if (opaque) {
+            mpGpuView->setBackdrop(QImage());
+        } else {
+            const QSize backdropSize = (QSizeF(size()) * dpr).toSize();
+            if (mGpuBackdropStale || mGpuBackdrop.size() != backdropSize) {
+                mGpuBackdrop = renderWhatIsBehind(backdropSize, dpr);
+                mGpuBackdropStale = false;
+            }
+            mpGpuView->setBackdrop(mGpuBackdrop);
         }
         mpGpuView->setOverlay(mInputOverlay, mInputOverlayTop);
         const QRectF caret = mInputOverlay.isNull() ? QRectF() : QRectF(QRectF(mInputCaretRect).topLeft() * dpr, QRectF(mInputCaretRect).size() * dpr);
-        const bool inputFocused = (mpConsole->mpCommandLine && mpConsole->mpCommandLine->hasFocus())
-                                  || (mpConsole->inlineSearchActive() && mpConsole->mpBufferSearchBox->hasFocus());
-        mpGpuView->setCursor(caret, inlineCaretColor(),mpConsole->getConsoleBgColor(), mpHost->mFgColor, mpConsole->getConsoleBgColor(), inputFocused);
+        const bool inputFocused = (mpConsole->mpCommandLine && mpConsole->mpCommandLine->hasFocus()) || (mpConsole->inlineSearchActive() && mpConsole->mpBufferSearchBox->hasFocus());
+        mpGpuView->setCursor(caret, inlineCaretColor(), mpConsole->getConsoleBgColor(), mpHost->mFgColor, mpConsole->getConsoleBgColor(), inputFocused);
         if (noCopy) {
-            mpGpuView->presentTransient(mScreenBuffer, mRenderBuffer, mScreenTop, windowRows, std::max(firstRow, transientFirstRow),
-                                        std::min(endRow, transientEndRow), clearColor);
+            mpGpuView->presentTransient(mScreenBuffer, mRenderBuffer, mScreenTop, windowRows, std::max(firstRow, transientFirstRow), std::min(endRow, transientEndRow), clearColor);
         } else {
             mpGpuView->present(mScreenBuffer, mScreenTop, windowRows, firstRow, endRow, clearColor);
         }
@@ -2250,7 +2386,6 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
     } else {
         painter.setBackgroundMode(Qt::BGMode::TransparentMode);
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        const NsTimer probe(mPaintTiming.blitNs);
         painter.drawImage(QPointF(0, 0), *target);
         if (!mInputOverlay.isNull()) {
             painter.drawImage(QPointF(0, mInputOverlayTop / dpr), mInputOverlay);
@@ -2333,9 +2468,6 @@ void TTextEdit::paintNothing(const QRect& r)
 
 void TTextEdit::paintEvent(QPaintEvent* e)
 {
-    QElapsedTimer probeTotal;
-    probeTotal.start();
-    mPaintTiming = PaintTiming();
     mSincePaint.restart();
     mLinesAddedAtPaint = mpBuffer->linesAddedTotal();
     mWholePaneRequested = false;
@@ -2374,7 +2506,6 @@ void TTextEdit::paintEvent(QPaintEvent* e)
     painter.setFont(font());
     drawForeground(painter, rect);
     painter.end();
-    writePaintTiming(probeTotal.nsecsElapsed());
 
     // Takes effect from the next frame, as this one's background was settled
     // before it was asked to paint.
@@ -3880,6 +4011,8 @@ void TTextEdit::moveEvent(QMoveEvent* event)
     if (mIsLowerPane && mpConsole && mpConsole->getType() == TConsole::MainConsole) {
         updateScreenView();
     }
+    // Under it now lies another part of what is behind
+    mGpuBackdropStale = true;
     QWidget::moveEvent(event);
 }
 

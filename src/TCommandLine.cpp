@@ -308,6 +308,7 @@ void TCommandLine::refreshAliasHighlight()
         }
     }
     setExtraSelections(selections);
+    emit aliasHighlightChanged();
 }
 
 TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
@@ -986,8 +987,7 @@ bool TCommandLine::event(QEvent* event)
             }
             // Alt jumps a word, as in a terminal; with Shift it selects on the way
             if ((ke->modifiers() & (allModifiers & ~Qt::ShiftModifier)) == Qt::AltModifier) {
-                moveCursor(ke->key() == Qt::Key_Left ? QTextCursor::WordLeft : QTextCursor::WordRight,
-                           (ke->modifiers() & Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
+                moveCursor(ke->key() == Qt::Key_Left ? QTextCursor::WordLeft : QTextCursor::WordRight, (ke->modifiers() & Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
                 ke->accept();
                 return true;
             }
@@ -1505,6 +1505,9 @@ void TCommandLine::enterCommand(QKeyEvent* event)
     const int revisionAtSubmit = document()->revision();
     // Taken before the action runs, as it may reset itself
     const bool sentToAction = mType != enums::MainCommandLine && mActionFunction;
+    // An answer to a game's question (a pager's, a login's) is not kept for the next prompt; taken before the send releases it
+    const TConsoleModel* pMainModel = mpHost ? mpHost->mainConsoleModelOrNull() : nullptr;
+    const bool answersQuestion = mType == enums::MainCommandLine && pMainModel && pMainModel->heldPromptIsQuestion();
     QStringList commandList = toPlainText().split(QChar::LineFeed);
 
     for (QString& command : commandList) {
@@ -1541,7 +1544,7 @@ void TCommandLine::enterCommand(QKeyEvent* event)
     // for a setCmdLineAction() field: packages' settings fields write their value back and expect it replaced.
     const bool lineChangedDuringSend = !sentToAction && document()->revision() != revisionAtSubmit;
     if (!lineChangedDuringSend) {
-        if (mpHost->mAutoClearCommandLineAfterSend) {
+        if (mpHost->mAutoClearCommandLineAfterSend || answersQuestion) {
 #if defined(Q_OS_MACOS)
             // clearing the input line on macOS 11.6 makes VoiceOver announce the removed text,
             // essentially re-announcing everything we've typed. This workaround fixes this behaviour

@@ -50,6 +50,8 @@ public:
     virtual void deleteLabel(const QString& name) = 0;
     // These fail for a name that is not a label's.
     virtual std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) = 0;
+    // A soft glow around the label's bright parts; 0 takes it off.
+    virtual std::pair<bool, QString> setLabelGlow(const QString& name, double strength) = 0;
     virtual std::optional<QSize> getLabelSizeHint(const QString& name) const = 0;
     virtual std::pair<bool, QString> setLabelToolTip(const QString& name, const QString& text, double duration) = 0;
     virtual std::pair<bool, QString> setLabelCursor(const QString& name, int shape) = 0;
@@ -363,6 +365,10 @@ public:
     virtual void setF3SearchEnabled(bool enabled) = 0;
     // Hides the button row beside the command line when true, shows it when false.
     virtual void setCompactInputLine(bool state) = 0;
+    // Draws the main console through the GPU or stops; nothing where Mudlet was built without it.
+    virtual void setGpuConsole(bool state) = 0;
+    // The effects the GPU console runs over its text, as Host::setConsoleEffects() holds them.
+    virtual void setConsoleEffects(const QString& effects) = 0;
     // Caret navigation of the text: on moves keyboard focus to it, grabbing the keyboard on Windows and Linux;
     // off releases that and makes the command line its focus proxy again.
     virtual void setCaretMode(bool enabled) = 0;

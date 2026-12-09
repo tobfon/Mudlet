@@ -449,8 +449,6 @@ public:
     // code that can run that early has to be able to see "not there yet"
     // rather than dereference the shared_ptr.
     TConsoleModel* mainConsoleModelOrNull() { return mpMainConsoleModel.get(); }
-    // Character or room GMCP seen on this connection: the login questions are over
-    bool mGameDataSeen = false;
     // The concrete main console widget, or nullptr while this profile has none.
     // For widget-side code: this and setMainConsoleView() are defined in
     // TMainConsole.cpp, so that Host.cpp never needs the widget's definition.
@@ -844,6 +842,11 @@ public:
     bool debugShowAllProblemCodepoints() const { return mDebugShowAllProblemCodepoints; }
     void setCompactInputLine(const bool state);
     bool getCompactInputLine() const { return mCompactInputLine; }
+    // The main console drawn through the GPU, where Mudlet was built with it
+    bool getGpuConsole() const { return experimentEnabled(qsl("experiment.gpu-console")); }
+    // The effects the GPU console runs over its text, as "bloom:0.6,phosphor"; empty for none
+    void setConsoleEffects(const QString& effects);
+    const QString& getConsoleEffects() const { return mConsoleEffects; }
     // Only ever raised for a setting that really changed, or a handler that
     // writes the value back through setConfig() would loop.
     void raiseSettingChangedEvent(const QString& settingName, const bool value);
@@ -1988,6 +1991,7 @@ private:
 
     // Now a per profile option this one represents the state of this profile:
     bool mCompactInputLine = false;
+    QString mConsoleEffects;
 
     QTimer purgeTimer;
 

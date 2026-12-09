@@ -2385,6 +2385,16 @@ describe("Tests Other.lua functions", function()
       end
     end)
 
+    it("reads and changes the GPU console's effects", function()
+      snapshot("consoleEffects")
+      assert.equals("string", type(getConfig("consoleEffects")))
+      assert.is_true(setConfig("consoleEffects", "bloom:0.6,phosphor"))
+      assert.equals("bloom:0.6,phosphor", getConfig("consoleEffects"))
+      assert.is_true(setConfig("consoleEffects", ""))
+      assert.equals("", getConfig("consoleEffects"))
+      restore("consoleEffects")
+    end)
+
     it("reads and changes the console colours as #rrggbb, and color_table follows", function()
       local keys = { "ansiRed", "ansiLightCyan", "foregroundColor", "backgroundColor", "commandForegroundColor", "commandBackgroundColor" }
       for _, key in ipairs(keys) do

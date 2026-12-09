@@ -195,6 +195,12 @@ private slots:
             QVERIFY2(pCard->isAncestorOf(pBox), qPrintable(qsl("%1's checkbox is not on the Experiments card").arg(key)));
             QVERIFY2(!pBox->text().isEmpty(), qPrintable(qsl("%1's checkbox has no label").arg(key)));
             QVERIFY2(pBox->isEnabled(), qPrintable(qsl("%1's checkbox is greyed out with a profile loaded").arg(key)));
+            if (key == qsl("experiment.gpu-console")) {
+#if !defined(INCLUDE_GPU_CONSOLE)
+                QVERIFY2(pBox->isHidden(), "the GPU console is offered in a build without it");
+#endif
+                continue;
+            }
 #if !defined(INCLUDE_3DMAPPER)
             QVERIFY2(pBox->isHidden(), qPrintable(qsl("%1 is offered in a build without the 3D map it changes").arg(key)));
 #endif

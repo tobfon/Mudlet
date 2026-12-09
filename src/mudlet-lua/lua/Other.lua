@@ -1728,6 +1728,7 @@ local configOptions = {
   "commandSeparator",
   "compactInputLine",
   "consoleBufferSize",
+  "consoleEffects",
   "controlCharacterHandling",
   "disablePasswordMasking",
   "echoLuaErrors",

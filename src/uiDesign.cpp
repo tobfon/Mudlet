@@ -60,6 +60,7 @@
 #include <QRadioButton>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QtMath>
@@ -3157,6 +3158,10 @@ QVariant controlValue(const QObject* pControl)
     }
     if (const auto* pDateTimeEdit = qobject_cast<const QDateTimeEdit*>(pControl)) {
         return pDateTimeEdit->dateTime();
+    }
+    // QSlider alone: a scroll bar is a slider too, and its position is no setting
+    if (const auto* pSlider = qobject_cast<const QSlider*>(pControl)) {
+        return pSlider->value();
     }
     if (const auto* pLineEdit = qobject_cast<const QLineEdit*>(pControl)) {
         return pLineEdit->text();

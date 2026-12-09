@@ -4331,6 +4331,27 @@ int TLuaInterpreter::setLabelStyleSheet(lua_State* L)
     return 1;
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setLabelGlow
+int TLuaInterpreter::setLabelGlow(lua_State* L)
+{
+    if (!checkStringArg(L, __func__, 1, "label name") || !checkNumberArg(L, __func__, 2, "strength")) {
+        return lua_error(L);
+    }
+    const QString labelName{lua_tostring(L, 1)};
+    const double strength = lua_tonumber(L, 2);
+    if (!std::isfinite(strength) || strength < 0.0) {
+        return warnArgumentValue(L, __func__, qsl("strength %1 is not 0 or more").arg(strength));
+    }
+    const Host& host = getHostFromLua(L);
+
+    if (auto [success, message] = host.consoleFrontend()->setLabelGlow(labelName, strength); !success) {
+        return warnArgumentValue(L, __func__, message);
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setSvgTint
 int TLuaInterpreter::setSvgTint(lua_State* L)
 {

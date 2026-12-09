@@ -70,6 +70,15 @@ public:
     void drawForeground(QPainter&, const QRect&);
     void showNewLines();
     void forceUpdate();
+    // The profile's GPU console settings changed
+    void gpuConsoleChanged();
+    void consoleEffectsChanged();
+    // MUDLET_GPU_CONSOLE's answer, which outranks the profile: 1 on, 0 off, -1 not set
+    static int gpuConsoleForced();
+    // The GPU console could not draw and is off for now, or for the rest of the session
+    static bool gpuConsoleFailed() { return smGpuConsoleFailed; }
+    // What lies behind the console changed: a picture, a colour, or what is stacked under it
+    void backdropChanged();
     // The command line's text or caret changed, so the copy drawn at the prompt is stale
     void inlineInputChanged();
     static bool inlineInputAsked();
@@ -302,17 +311,6 @@ private:
     // Owns the timestamp text the layouts' graphemes view; formatTimeStamp()
     // keeps only its latest result, and the line text itself lives in TBuffer.
     mutable std::vector<QString> mLaidOutTimeStamps;
-    // PERF PROBE (local branch only): per-paint timings, written when MUDLET_PAINT_TIMING names a file
-    struct PaintTiming
-    {
-        qint64 layoutNs = 0;
-        qint64 paintNs = 0;
-        qint64 blitNs = 0;
-        int rows = 0;
-        int layouts = 0;
-    };
-    mutable PaintTiming mPaintTiming;
-    void writePaintTiming(qint64 totalNs);
     int mFontHeight;
     int mFontWidth;
     bool mForceUpdate = false;
@@ -366,7 +364,15 @@ private:
     // Shows the cached screen through the GPU instead of copying it onto the widget
     QPointer<TConsoleGpuView> mpGpuView;
     bool mGpuViewPending = false;
+    // Set for the rest of the session once a GPU view could not draw: the next would fail alike
+    inline static bool smGpuConsoleFailed = false;
+    inline static int smGpuConsoleFailures = 0;
     bool gpuConsoleWanted() const;
+    QStringList consoleEffects() const;
+    QImage renderWhatIsBehind(const QSize& pixels, qreal dpr) const;
+    // What the GPU view shows through where the screen is see-through, painted only when it changes
+    QImage mGpuBackdrop;
+    bool mGpuBackdropStale = true;
     // The command line drawn after the prompt: the prompt's rows copied from the
     // finished frame with the input painted over them, never kept in the cache.
     QImage mInputOverlay;
@@ -376,6 +382,8 @@ private:
     int mInputExtraRows = 0;
     QRect mInputCaretRect;
     QString mInputText;
+    // Where buildInlineInput() put the badge, in the screen's cells
+    QPoint mInputBadgeCell{-1, -1};
     QString mSearchText;
     LineLayout mInputLayout;
     bool inlineInputWanted() const;
