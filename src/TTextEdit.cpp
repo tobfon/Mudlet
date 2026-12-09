@@ -1603,12 +1603,12 @@ void TTextEdit::slideScreenWindow(const int deviceRows)
     mScreenTop = newTop;
 }
 
-// The main console's upper pane only, while MUDLET_GPU_CONSOLE=1 asks for it
+// The main console's panes, while MUDLET_GPU_CONSOLE=1 asks for it
 bool TTextEdit::gpuConsoleWanted() const
 {
 #if defined(INCLUDE_GPU_CONSOLE)
     static const bool asked = qEnvironmentVariableIntValue("MUDLET_GPU_CONSOLE") == 1;
-    return asked && !mIsLowerPane && mpConsole && mpConsole->getType() == TConsole::MainConsole;
+    return asked && mpConsole && mpConsole->getType() == TConsole::MainConsole;
 #else
     return false;
 #endif
@@ -2229,6 +2229,11 @@ void TTextEdit::drawForeground(QPainter& painter, const QRect& r)
         }
         if (mScreenRingMove[2] > 0) {
             mpGpuView->moveRows(mScreenRingMove[0], mScreenRingMove[1], mScreenRingMove[2]);
+        }
+        if (QWidget* frameWidget = parentWidget()) {
+            const QPoint origin = mapFrom(frameWidget, QPoint(0, 0));
+            mpGpuView->setBackdropFrame(QRect(qRound(origin.x() * dpr), qRound(origin.y() * dpr), qRound(frameWidget->width() * dpr),
+                                              qRound(frameWidget->height() * dpr)));
         }
         mpGpuView->setOverlay(mInputOverlay, mInputOverlayTop);
         const QRectF caret = mInputOverlay.isNull() ? QRectF() : QRectF(QRectF(mInputCaretRect).topLeft() * dpr, QRectF(mInputCaretRect).size() * dpr);

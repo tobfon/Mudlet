@@ -7630,6 +7630,25 @@ static int setBackgroundDim(lua_State* L)
     return 1;
 }
 
+// Experimental: setLabelGlow(name, strength), a bloom on one of this profile's labels, drawn on the
+// CPU when the label is; 0 takes it off. Filled in by the main window, which finds the label.
+std::function<bool(Host*, const QString&, double)> gSetLabelGlowHook;
+
+static int setLabelGlow(lua_State* L)
+{
+    const QString name = QString::fromUtf8(luaL_checkstring(L, 1));
+    const double strength = std::max(0.0, luaL_checknumber(L, 2));
+    Host& host = getHostFromLua(L);
+    const bool found = gSetLabelGlowHook && gSetLabelGlowHook(&host, name, strength);
+    if (!found) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "label name '%s' not found", name.toUtf8().constData());
+        return 2;
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // Experimental: setConsoleEffects("bloom:0.6,phosphor"), effects over the GPU console's text in that
 // order: built-in names or paths to Ghostty shaders, each with an optional strength; "" for none.
 // Filled in by the main window.
@@ -7756,6 +7775,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "deleteLine", TLuaInterpreter::deleteLine);
     lua_register(pGlobalLua, "setBackgroundDim", setBackgroundDim);
     lua_register(pGlobalLua, "setConsoleEffects", setConsoleEffects);
+    lua_register(pGlobalLua, "setLabelGlow", setLabelGlow);
     lua_register(pGlobalLua, "copy", TLuaInterpreter::copy);
     lua_register(pGlobalLua, "cut", TLuaInterpreter::cut);
     lua_register(pGlobalLua, "paste", TLuaInterpreter::paste);

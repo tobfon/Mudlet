@@ -306,6 +306,7 @@ set(mudlet_app_SRCS
     TEasyButtonBar.cpp
     TFeatureCallout.cpp
     TFlipButton.cpp
+    TGlowEffect.cpp
     TKeySequenceEdit.cpp
     TLabel.cpp
     TMainConsole.cpp
@@ -672,6 +673,7 @@ set(mudlet_app_HDRS
     TEasyButtonBar.h
     TFeatureCallout.h
     TFlipButton.h
+    TGlowEffect.h
     TKeySequenceEdit.h
     TLabel.h
     TMainConsole.h
@@ -1287,10 +1289,11 @@ if(USE_GUI)
     # ShaderTools bakes a Ghostty cursor shader at run time, so any one can be dropped in
     target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC Qt6::GuiPrivate Qt6::ShaderToolsPrivate)
     qt_add_shaders(${LIB_MUDLET_APP_TARGET} "gpuconsole_shaders" PREFIX "/gpuconsole" GLSL "330,300es" HLSL 50 MSL 12
-        FILES shaders/console_present.vert shaders/console_present.frag)
+        FILES shaders/console_present.vert shaders/console_present.frag shaders/bloom_down.frag shaders/bloom_up.frag
+              shaders/bloom_compose.frag)
     qt_add_resources(${LIB_MUDLET_APP_TARGET} "gpuconsole_ghostty" PREFIX "/gpuconsole"
         FILES shaders/ghostty/ghostty_head.glsl shaders/ghostty/ghostty_tail.glsl shaders/ghostty/lantern-cursor.glsl
-              shaders/ghostty/bloom.glsl shaders/ghostty/phosphor.glsl)
+              shaders/ghostty/bloom-mip.glsl shaders/ghostty/phosphor.glsl)
     target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_GPU_CONSOLE)
     message(STATUS "GPU console included")
   endif()

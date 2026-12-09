@@ -52,6 +52,8 @@
 #include "TLabelModel.h"
 #include "TMainConsole.h"
 #include "TMapPainter.h"
+#include "TGlowEffect.h"
+#include "TLabel.h"
 #if defined(INCLUDE_GPU_CONSOLE)
 #include "TConsoleGpuView.h"
 #endif
@@ -60,6 +62,8 @@
 extern std::function<void(const QString&, double)> gSetBackgroundDimHook;
 // Defined with Lua's setConsoleEffects() in TLuaInterpreter.cpp
 extern std::function<void(const QStringList&)> gSetConsoleEffectsHook;
+// Defined with Lua's setLabelGlow() in TLuaInterpreter.cpp
+extern std::function<bool(Host*, const QString&, double)> gSetLabelGlowHook;
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #ifdef INCLUDE_MCPSERVER
@@ -1532,6 +1536,29 @@ void mudlet::init()
             }
 #endif
         }
+    };
+    // Experimental: Lua's setLabelGlow() puts a glow on one of the profile's labels, or takes it off at 0
+    gSetLabelGlowHook = [](Host* pHost, const QString& name, double strength) {
+        for (QWidget* pWidget : QApplication::allWidgets()) {
+            auto* pLabel = qobject_cast<TLabel*>(pWidget);
+            if (!pLabel || pLabel->mName != name || pLabel->mpHost != pHost) {
+                continue;
+            }
+            auto* pGlow = qobject_cast<TGlowEffect*>(pLabel->graphicsEffect());
+            if (strength <= 0.0) {
+                if (pGlow) {
+                    pLabel->setGraphicsEffect(nullptr);
+                }
+            } else if (pGlow) {
+                pGlow->setStrength(strength);
+            } else if (!pLabel->graphicsEffect()) {
+                auto* pNew = new TGlowEffect(pLabel);
+                pNew->setStrength(strength);
+                pLabel->setGraphicsEffect(pNew);
+            }
+            return true;
+        }
+        return false;
     };
 #if defined(INCLUDE_GPU_CONSOLE)
     gSetConsoleEffectsHook = [](const QStringList& names) {

@@ -65,6 +65,14 @@ public:
         mBackdropDim = dim;
         update();
     }
+    // The rect the picture covers, in this view's device pixels: the whole console, so split panes share one picture
+    void setBackdropFrame(const QRect& frame)
+    {
+        if (frame != mBackdropFrame) {
+            mBackdropFrame = frame;
+            update();
+        }
+    }
     // Effects run over the text in this order: "bloom", "phosphor" or a Ghostty shader's path, each
     // optionally with a strength after a colon ("bloom:0.6")
     void setEffects(const QStringList& names);
@@ -109,10 +117,12 @@ private:
 
     std::unique_ptr<QRhiTexture> mRing;
     std::unique_ptr<QRhiTexture> mOverlay;
-    // MUDLET_CONSOLE_IMAGE behind the text, scaled for mBackdropFor
+    // MUDLET_CONSOLE_IMAGE behind the text, cut for mBackdropFor within mBackdropCutFrame
     QImage mBackdropSource;
     std::unique_ptr<QRhiTexture> mBackdrop;
     QSize mBackdropFor;
+    QRect mBackdropFrame;
+    QRect mBackdropCutFrame;
     float mBackdropDim = 0.45f;
     // Holds moved rows on their way, as a copy within one texture must not overlap
     std::unique_ptr<QRhiTexture> mScratch;
@@ -124,12 +134,23 @@ private:
     // Ghostty shaders run over the frame in turn, the effects and then the cursor: the frame goes
     // to an offscreen texture first, each stage reads one and writes the other, the last the widget.
     // Rectangles as Ghostty takes them: x, bottom y (y down), width, height.
+    // The built-in bloom: a Dual Kawase blur, its passes and the textures halving in size between them
+    struct Bloom;
     struct Stage
     {
         QShader shader;
         bool cursor = false;
+        // the bloom's strength, when this stage is the built-in bloom
+        float bloomAmount = 0.0f;
+        std::unique_ptr<Bloom> bloom;
         std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+        Stage();
+        Stage(Stage&&) noexcept;
+        Stage& operator=(Stage&&) noexcept;
+        ~Stage();
     };
+    void buildBloom(Stage& stage);
+    void runBloom(QRhiCommandBuffer* cb, Stage& stage, int read, QRhiResourceUpdateBatch*& batch);
     std::vector<Stage> mStages;
     bool mStagesBaked = false;
     bool mStagePipelinesBuilt = false;

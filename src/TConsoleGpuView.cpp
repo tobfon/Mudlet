@@ -39,10 +39,18 @@ QString readText(const QString& name)
     return file.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
+// The built-in bloom's steps down, each half the size of the one before
+constexpr int csmBloomLevels = 5;
+// Brightness below which a colour barely glows
+constexpr float csmBloomKnee = 0.30f;
+// The glow added at strength 1
+constexpr float csmBloomGain = 0.85f;
+constexpr quint32 csmBloomUniformSize = 48;
+
 // A built-in shader's name, or else a path to a Ghostty shader
 QString shaderPath(const QString& name)
 {
-    static const QStringList builtIn{QStringLiteral("bloom"), QStringLiteral("phosphor"), QStringLiteral("lantern-cursor")};
+    static const QStringList builtIn{QStringLiteral("bloom-mip"), QStringLiteral("phosphor"), QStringLiteral("lantern-cursor")};
     return builtIn.contains(name) ? QStringLiteral(":/gpuconsole/shaders/ghostty/%1.glsl").arg(name) : name;
 }
 
@@ -106,6 +114,164 @@ void putColor(float* into, const QColor& color)
 }
 } // namespace
 
+struct TConsoleGpuView::Bloom
+{
+    struct Level
+    {
+        QSize size;
+        std::unique_ptr<QRhiTexture> down;
+        std::unique_ptr<QRhiTextureRenderTarget> downRt;
+        std::unique_ptr<QRhiRenderPassDescriptor> downRp;
+        std::unique_ptr<QRhiBuffer> downUniforms;
+        // [the chain texture holding the frame] on the first level; the others read the level before
+        std::unique_ptr<QRhiShaderResourceBindings> downBindings[2];
+        // The way back up; the smallest level has none, its step down is its own
+        std::unique_ptr<QRhiTexture> up;
+        std::unique_ptr<QRhiTextureRenderTarget> upRt;
+        std::unique_ptr<QRhiRenderPassDescriptor> upRp;
+        std::unique_ptr<QRhiBuffer> upUniforms;
+        std::unique_ptr<QRhiShaderResourceBindings> upBindings;
+    };
+    std::vector<Level> levels;
+    std::unique_ptr<QRhiGraphicsPipeline> downPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> upPipeline;
+    std::unique_ptr<QRhiBuffer> composeUniforms;
+    std::unique_ptr<QRhiShaderResourceBindings> composeBindings[2];
+
+    // The glow as the level above it reads it: grown back up, or at the smallest level its step down
+    QRhiTexture* glowAt(size_t i) const { return levels[i].up ? levels[i].up.get() : levels[i].down.get(); }
+};
+
+TConsoleGpuView::Stage::Stage() = default;
+TConsoleGpuView::Stage::Stage(Stage&&) noexcept = default;
+TConsoleGpuView::Stage& TConsoleGpuView::Stage::operator=(Stage&&) noexcept = default;
+TConsoleGpuView::Stage::~Stage() = default;
+
+// The bloom's textures, passes and bindings for the chain's current size; none when the window is too small
+void TConsoleGpuView::buildBloom(Stage& stage)
+{
+    stage.bloom.reset();
+    auto bloom = std::make_unique<Bloom>();
+    QSize size = mChainTex[0]->pixelSize();
+    for (int i = 0; i < csmBloomLevels; ++i) {
+        size = QSize(size.width() / 2, size.height() / 2);
+        if (size.width() < 2 || size.height() < 2) {
+            break;
+        }
+        bloom->levels.emplace_back();
+        bloom->levels.back().size = size;
+    }
+    if (bloom->levels.empty()) {
+        return;
+    }
+    auto makeTarget = [this](const QSize& size, std::unique_ptr<QRhiTexture>& texture, std::unique_ptr<QRhiTextureRenderTarget>& target,
+                             std::unique_ptr<QRhiRenderPassDescriptor>& pass, std::unique_ptr<QRhiBuffer>& uniforms) {
+        texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
+        texture->create();
+        target.reset(rhi()->newTextureRenderTarget({texture.get()}));
+        pass.reset(target->newCompatibleRenderPassDescriptor());
+        target->setRenderPassDescriptor(pass.get());
+        target->create();
+        uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, csmBloomUniformSize));
+        uniforms->create();
+    };
+    const size_t count = bloom->levels.size();
+    for (size_t i = 0; i < count; ++i) {
+        Bloom::Level& level = bloom->levels[i];
+        makeTarget(level.size, level.down, level.downRt, level.downRp, level.downUniforms);
+        if (i + 1 < count) {
+            makeTarget(level.size, level.up, level.upRt, level.upRp, level.upUniforms);
+        }
+    }
+    using Binding = QRhiShaderResourceBinding;
+    const auto stageFlag = Binding::FragmentStage;
+    auto makeBindings = [this](std::initializer_list<QRhiShaderResourceBinding> list) {
+        std::unique_ptr<QRhiShaderResourceBindings> bindings(rhi()->newShaderResourceBindings());
+        bindings->setBindings(list);
+        bindings->create();
+        return bindings;
+    };
+    QRhiSampler* sampler = mChainSampler.get();
+    for (size_t i = 0; i < count; ++i) {
+        Bloom::Level& level = bloom->levels[i];
+        for (int read = 0; read < (i == 0 ? 2 : 1); ++read) {
+            QRhiTexture* source = i == 0 ? mChainTex[read].get() : bloom->levels[i - 1].down.get();
+            level.downBindings[read] = makeBindings({Binding::uniformBuffer(0, stageFlag, level.downUniforms.get()),
+                                                     Binding::sampledTexture(1, stageFlag, source, sampler)});
+        }
+        if (level.up) {
+            level.upBindings = makeBindings({Binding::uniformBuffer(0, stageFlag, level.upUniforms.get()),
+                                             Binding::sampledTexture(1, stageFlag, bloom->glowAt(i + 1), sampler),
+                                             Binding::sampledTexture(2, stageFlag, level.down.get(), sampler)});
+        }
+    }
+    bloom->composeUniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, csmBloomUniformSize));
+    bloom->composeUniforms->create();
+    for (int read = 0; read < 2; ++read) {
+        bloom->composeBindings[read] = makeBindings({Binding::uniformBuffer(0, stageFlag, bloom->composeUniforms.get()),
+                                                     Binding::sampledTexture(1, stageFlag, mChainTex[read].get(), sampler),
+                                                     Binding::sampledTexture(2, stageFlag, bloom->glowAt(0), sampler)});
+    }
+    // One pipeline each for every level's step down and up: the levels' passes and bindings are alike
+    const QShader vertex = loadShader(QStringLiteral(":/gpuconsole/shaders/console_present.vert.qsb"));
+    const Bloom::Level& first = bloom->levels.front();
+    bloom->downPipeline = makePipeline(rhi(), vertex, loadShader(QStringLiteral(":/gpuconsole/shaders/bloom_down.frag.qsb")),
+                                       first.downBindings[0].get(), first.downRp.get(), 1);
+    if (first.up) {
+        bloom->upPipeline = makePipeline(rhi(), vertex, loadShader(QStringLiteral(":/gpuconsole/shaders/bloom_up.frag.qsb")),
+                                         first.upBindings.get(), first.upRp.get(), 1);
+    }
+    if (!bloom->downPipeline || (first.up && !bloom->upPipeline)) {
+        return;
+    }
+    stage.bloom = std::move(bloom);
+}
+
+// The bloom's steps down and back up, leaving the glow for the stage's own pass to add to the frame
+void TConsoleGpuView::runBloom(QRhiCommandBuffer* cb, Stage& stage, int read, QRhiResourceUpdateBatch*& batch)
+{
+    Bloom& bloom = *stage.bloom;
+    if (!batch) {
+        batch = rhi()->nextResourceUpdateBatch();
+    }
+    auto put = [batch](QRhiBuffer* buffer, const QSize& target, float reachX, float reachY, float first, float strength, float share) {
+        const float values[12] = {float(target.width()), float(target.height()), 0.0f, 0.0f, reachX, reachY, 0.0f, 0.0f,
+                                  first, csmBloomKnee, strength, share};
+        batch->updateDynamicBuffer(buffer, 0, sizeof(values), values);
+    };
+    const QSize full = mChainTex[0]->pixelSize();
+    const size_t count = bloom.levels.size();
+    for (size_t i = 0; i < count; ++i) {
+        const Bloom::Level& level = bloom.levels[i];
+        const QSize source = i == 0 ? full : bloom.levels[i - 1].size;
+        put(level.downUniforms.get(), level.size, 1.0f / source.width(), 1.0f / source.height(), i == 0 ? 1.0f : 0.0f, 0.0f, 0.0f);
+        if (level.up) {
+            const QSize smaller = bloom.levels[i + 1].size;
+            put(level.upUniforms.get(), level.size, 0.5f / smaller.width(), 0.5f / smaller.height(), 0.0f, 0.0f, 0.0f);
+        }
+    }
+    const QSize glow = bloom.levels.front().size;
+    put(bloom.composeUniforms.get(), full, 0.5f / glow.width(), 0.5f / glow.height(), 0.0f, csmBloomGain * stage.bloomAmount, 1.0f / float(count));
+
+    auto pass = [&](QRhiTextureRenderTarget* target, QRhiGraphicsPipeline* pipeline, QRhiShaderResourceBindings* bindings, const QSize& size) {
+        cb->beginPass(target, Qt::black, {1.0f, 0}, batch);
+        batch = nullptr;
+        cb->setGraphicsPipeline(pipeline);
+        cb->setViewport(QRhiViewport(0, 0, float(size.width()), float(size.height())));
+        cb->setShaderResources(bindings);
+        cb->draw(3);
+        cb->endPass();
+    };
+    for (size_t i = 0; i < count; ++i) {
+        Bloom::Level& level = bloom.levels[i];
+        pass(level.downRt.get(), bloom.downPipeline.get(), level.downBindings[i == 0 ? read : 0].get(), level.size);
+    }
+    for (size_t i = count - 1; i-- > 0;) {
+        Bloom::Level& level = bloom.levels[i];
+        pass(level.upRt.get(), bloom.upPipeline.get(), level.upBindings.get(), level.size);
+    }
+}
+
 TConsoleGpuView::TConsoleGpuView(QWidget* parent)
 : QRhiWidget(parent)
 {
@@ -167,7 +333,12 @@ void TConsoleGpuView::bakeStages()
             continue;
         }
         Stage stage;
-        stage.shader = bakeGhosttyShader(shaderPath(name), amount);
+        if (name == QLatin1String("bloom")) {
+            stage.shader = loadShader(QStringLiteral(":/gpuconsole/shaders/bloom_compose.frag.qsb"));
+            stage.bloomAmount = amount;
+        } else {
+            stage.shader = bakeGhosttyShader(shaderPath(name), amount);
+        }
         if (stage.shader.isValid()) {
             mStages.push_back(std::move(stage));
         }
@@ -194,8 +365,14 @@ void TConsoleGpuView::buildStagePipelines()
         for (size_t i = 0; i < mStages.size(); ++i) {
             Stage& stage = mStages[i];
             const bool last = i + 1 == mStages.size();
-            stage.pipeline = makePipeline(rhi(), vertex, stage.shader, mStageBindings[stage.cursor ? 0 : 1][0].get(),
-                                          last ? renderTarget()->renderPassDescriptor() : mChainRp[0].get(), last ? sampleCount() : 1);
+            QRhiShaderResourceBindings* bindings = mStageBindings[stage.cursor ? 0 : 1][0].get();
+            if (stage.bloomAmount > 0.0f) {
+                buildBloom(stage);
+                bindings = stage.bloom ? stage.bloom->composeBindings[0].get() : nullptr;
+            }
+            stage.pipeline = bindings ? makePipeline(rhi(), vertex, stage.shader, bindings,
+                                                     last ? renderTarget()->renderPassDescriptor() : mChainRp[0].get(), last ? sampleCount() : 1)
+                                      : nullptr;
             failed = failed || !stage.pipeline;
         }
         if (failed) {
@@ -205,16 +382,19 @@ void TConsoleGpuView::buildStagePipelines()
     }
 }
 
-// The picture scaled to cover the whole view, cropped evenly, at device pixels
+// The picture scaled to cover the frame, cropped evenly, and this view's part of it cut out, at device pixels
 void TConsoleGpuView::prepareBackdrop(const QSize& size, QRhiResourceUpdateBatch* batch)
 {
-    if (mBackdropSource.isNull() || size.isEmpty() || (mBackdrop && mBackdropFor == size)) {
+    const QRect frame = mBackdropFrame.isEmpty() ? QRect(QPoint(0, 0), size) : mBackdropFrame;
+    if (mBackdropSource.isNull() || size.isEmpty() || (mBackdrop && mBackdropFor == size && mBackdropCutFrame == frame)) {
         return;
     }
     mBackdropFor = size;
-    const QImage scaled = mBackdropSource.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    const QImage cropped = scaled.copy((scaled.width() - size.width()) / 2, (scaled.height() - size.height()) / 2, size.width(), size.height())
-                                   .convertToFormat(QImage::Format_RGBA8888);
+    mBackdropCutFrame = frame;
+    const QImage scaled = mBackdropSource.scaled(frame.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const int left = (scaled.width() - frame.width()) / 2 - frame.x();
+    const int top = (scaled.height() - frame.height()) / 2 - frame.y();
+    const QImage cropped = scaled.copy(left, top, size.width(), size.height()).convertToFormat(QImage::Format_RGBA8888);
     mBackdrop.reset(rhi()->newTexture(QRhiTexture::RGBA8, size));
     mBackdrop->create();
     batch->uploadTexture(mBackdrop.get(), cropped);
@@ -543,9 +723,13 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
     stageBatch->updateDynamicBuffer(mEffectUniforms.get(), sizeof(cursor), sizeof(effectFlags), effectFlags);
     int read = 0;
     for (size_t i = 0; i < mStages.size(); ++i) {
-        const Stage& stage = mStages[i];
+        Stage& stage = mStages[i];
         const bool last = i + 1 == mStages.size();
-        if (!stage.cursor) {
+        QRhiShaderResourceBindings* bindings = mStageBindings[stage.cursor ? 0 : 1][read].get();
+        if (stage.bloom) {
+            runBloom(cb, stage, read, stageBatch);
+            bindings = stage.bloom->composeBindings[read].get();
+        } else if (!stage.cursor) {
             // the smaller copies an effect reads its glow from
             if (!stageBatch) {
                 stageBatch = rhi()->nextResourceUpdateBatch();
@@ -557,7 +741,7 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
         stageBatch = nullptr;
         cb->setGraphicsPipeline(stage.pipeline.get());
         cb->setViewport(viewport);
-        cb->setShaderResources(mStageBindings[stage.cursor ? 0 : 1][read].get());
+        cb->setShaderResources(bindings);
         cb->draw(3);
         cb->endPass();
         read = 1 - read;
