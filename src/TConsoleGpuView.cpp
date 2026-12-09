@@ -137,6 +137,8 @@ struct TConsoleGpuView::Bloom
     std::unique_ptr<QRhiGraphicsPipeline> upPipeline;
     std::unique_ptr<QRhiBuffer> composeUniforms;
     std::unique_ptr<QRhiShaderResourceBindings> composeBindings[2];
+    // No mip filtering: OpenGL reads a texture without mip levels as black through a sampler that asks for them
+    std::unique_ptr<QRhiSampler> sampler;
 
     // The glow as the level above it reads it: grown back up, or at the smallest level its step down
     QRhiTexture* glowAt(size_t i) const { return levels[i].up ? levels[i].up.get() : levels[i].down.get(); }
@@ -191,7 +193,10 @@ void TConsoleGpuView::buildBloom(Stage& stage)
         bindings->create();
         return bindings;
     };
-    QRhiSampler* sampler = mChainSampler.get();
+    bloom->sampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None, QRhiSampler::ClampToEdge,
+                                           QRhiSampler::ClampToEdge));
+    bloom->sampler->create();
+    QRhiSampler* sampler = bloom->sampler.get();
     for (size_t i = 0; i < count; ++i) {
         Bloom::Level& level = bloom->levels[i];
         for (int read = 0; read < (i == 0 ? 2 : 1); ++read) {
