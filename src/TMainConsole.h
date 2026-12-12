@@ -110,6 +110,7 @@ public:
     void setConsoleEffects(const QString& effects) override;
     void inputRowStyleChanged() override;
     void setInputAtPrompt(bool state) override;
+    void questionPromptArrived() override;
     void setCaretMode(bool enabled) override { TConsole::setCaretMode(enabled); }
     void showNewLines() override { TConsole::showNewLines(); }
     void showCommandEcho(const TConsoleModel::CommandEcho& echo) override { TConsole::showCommandEcho(echo); }

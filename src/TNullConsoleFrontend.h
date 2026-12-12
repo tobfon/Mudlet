@@ -477,6 +477,7 @@ public:
     void setConsoleEffects(const QString&) override {}
     void inputRowStyleChanged() override {}
     void setInputAtPrompt(bool) override {}
+    void questionPromptArrived() override {}
     void setCaretMode(bool) override {}
     std::optional<QPoint> mousePosition() const override { return mMousePosition; }
     bool hasKeyboardFocus() const override { return false; }

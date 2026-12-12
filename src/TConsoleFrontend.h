@@ -373,6 +373,8 @@ public:
     virtual void inputRowStyleChanged() = 0;
     // Draws the input at the game's prompt when true, in the line below the text when false.
     virtual void setInputAtPrompt(bool state) = 0;
+    // The game asked a question (a pager's, a login's): a command left selected for sending again goes.
+    virtual void questionPromptArrived() = 0;
     // Caret navigation of the text: on moves keyboard focus to it, grabbing the keyboard on Windows and Linux;
     // off releases that and makes the command line its focus proxy again.
     virtual void setCaretMode(bool enabled) = 0;

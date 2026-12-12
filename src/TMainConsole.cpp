@@ -534,6 +534,13 @@ void TMainConsole::setInputAtPrompt(const bool state)
     }
 }
 
+void TMainConsole::questionPromptArrived()
+{
+    if (mpCommandLine) {
+        mpCommandLine->dropKeptCommand();
+    }
+}
+
 std::optional<QSize> TMainConsole::getLabelSizeHint(const QString& name) const
 {
     QMap<QString, TLabel*>::const_iterator const it = mLabelMap.constFind(name);

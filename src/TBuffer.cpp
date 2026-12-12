@@ -29,6 +29,7 @@
 #include "MailtoUri.h"
 #include "MudletApp.h"
 #include "TAppFrontend.h"
+#include "TConsoleFrontend.h"
 #include "TConsoleModel.h"
 #include "TEvent.h"
 #include "THyperlinkCompactManager.h"
@@ -7669,6 +7670,9 @@ void TBuffer::holdPromptLine()
     mpModel->mHeldPromptText = lineBuffer.at(line);
     mpModel->mHeldPromptFormat = buffer.at(line);
     mpModel->notePromptHeld();
+    if (mpModel->heldPromptIsQuestion() && mpHost->hasConsoleView()) {
+        mpHost->consoleFrontend()->questionPromptArrived();
+    }
     const QPoint cursor = mpModel->mUserCursor;
     mpModel->mUserCursor = QPoint(0, line);
     mpModel->deleteLineAtCursor();

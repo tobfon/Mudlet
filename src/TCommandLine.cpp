@@ -1562,6 +1562,18 @@ void TCommandLine::enterCommand(QKeyEvent* event)
     adjustHeight();
 }
 
+void TCommandLine::dropKeptCommand()
+{
+    const QTextCursor cursor = textCursor();
+    const int length = document()->characterCount() - 1;
+    if (mType != enums::MainCommandLine || mpHost->mAutoClearCommandLineAfterSend || length <= 0
+        || cursor.selectionStart() != 0 || cursor.selectionEnd() != length) {
+        return;
+    }
+    clear();
+    adjustHeight();
+}
+
 void TCommandLine::handleTabCompletion(bool direction)
 {
     const auto completion = mCompletion.tabComplete(toPlainText(), direction, mpHost->mainConsoleView()->buffer, commandLineSuggestions, tabCompleteBlacklist, &mSuggestionOrder);
