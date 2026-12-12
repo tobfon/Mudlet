@@ -247,6 +247,21 @@ void msys2QtMessageHandler(QtMsgType type, const QMessageLogContext& context, co
 }
 #endif
 
+// Qt warns each time a precise timer cannot get a Windows multimedia timer, then uses an ordinary one.
+// A repeating temp timer is restarted after every fire (TTimer::start), so a poll repeats the line per tick.
+static QtMessageHandler previousQtMessageHandler = nullptr;
+static void filterQtMessages(QtMsgType type, const QMessageLogContext& context, const QString& msg)
+{
+    if (msg.startsWith(QLatin1String("QEventDispatcherWin32Private::registerTimer: Failed to create a precise timer"))) {
+        return;
+    }
+    if (previousQtMessageHandler) {
+        previousQtMessageHandler(type, context, msg);
+    } else {
+        fprintf(stderr, "%s\n", qPrintable(qFormatLogMessage(type, context, msg)));
+    }
+}
+
 // The config root for callers that run before mudlet exists. argv[0] is the last resort:
 // a plain command name found via PATH resolves relative to the current directory instead
 // of the binary's, so applicationDirPath() is preferred whenever a QCoreApplication is up
@@ -373,6 +388,7 @@ int main(int argc, char* argv[])
         }
     }
 #endif
+    previousQtMessageHandler = qInstallMessageHandler(filterQtMessages);
 
     QCommandLineParser parser;
     // The third (and fourth if provided) arguments are used to populate the
