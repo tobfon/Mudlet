@@ -272,6 +272,7 @@ void cTelnet::reset()
     // After ECHO is released, or a disconnect during the auto-login opens a box
     setAutoLoginPending(false);
     mGA_Driver = false;
+    mPromptLineFeedPending = false;
     forgetPromptEnd();
     // An outstanding measurement belongs to the connection being reset, so the
     // next connection's first packet must not be taken for its reply
@@ -522,30 +523,26 @@ QString cTelnet::errorString()
     return mpSocket->errorString();
 }
 
-// search for leading <LF> but skip leading ANSI control sequences
-static void removeLeadingLineFeed(std::string& data)
+// search for leading <LF> but skip leading ANSI control sequences; false if the data held nothing past them
+static bool removeLeadingLineFeed(std::string& data)
 {
-    int j = 0;
-    int s = data.size();
-
-    while (j < s) {
-        if (data[j] == 0x1B) {
-            while (j < s) {
-                if (data[j] == 'm') {
-                    goto NEXT;
-                }
-                ++j;
-            }
+    const size_t s = data.size();
+    size_t j = 0;
+    while (j < s && data[j] == 0x1B) {
+        while (j < s && data[j] != 'm') {
+            ++j;
         }
-
-        if (data[j] == '\n') {
-            data.erase(j, 1);
-            break;
+        if (j < s) {
+            ++j;
         }
-        break;
-    NEXT:
-        ++j;
     }
+    if (j >= s) {
+        return false;
+    }
+    if (data[j] == '\n') {
+        data.erase(j, 1);
+    }
+    return true;
 }
 
 // Text not yet handed to TBuffer is in the encoding being replaced, and only
@@ -555,11 +552,6 @@ void cTelnet::postHeldDataBeforeEncodingChange()
     if (mpTextAheadOfSubnegotiation && !mpTextAheadOfSubnegotiation->empty()) {
         std::string textAhead;
         textAhead.swap(*mpTextAheadOfSubnegotiation);
-        // It may open a prompt, whose leading <LF> gotPrompt() can then no longer see
-        if (mUSE_IRE_DRIVER_BUGFIX && mGA_Driver) {
-            removeLeadingLineFeed(textAhead);
-            mPromptStartPosted = true;
-        }
         gotRest(textAhead);
     }
     if (!mMudData.empty()) {
@@ -6000,15 +5992,26 @@ void cTelnet::gotPrompt(std::string& mud_data)
         mMxpDetectionTail.clear();
     }
 
-    // Patch for servers that need GA/EOR for prompt fixups
-    if (mUSE_IRE_DRIVER_BUGFIX && mGA_Driver && !mPromptStartPosted) {
-        removeLeadingLineFeed(mMudData);
-    }
-    mPromptStartPosted = false;
+    dropPromptLineFeed(mMudData);
 
     postData(true);
     mMudData = "";
     mIsTimerPosting = false;
+    // The game's line feed after this prompt comes with the next text, in whichever read that arrives
+    mPromptLineFeedPending = mUSE_IRE_DRIVER_BUGFIX && mGA_Driver;
+}
+
+// Patch for servers that need GA/EOR for prompt fixups: the line feed that opens the first text after a prompt
+// goes, and only that one, so a read that happens to start with an ordinary line break keeps it
+void cTelnet::dropPromptLineFeed(std::string& data)
+{
+    if (!mPromptLineFeedPending || !mUSE_IRE_DRIVER_BUGFIX || !mGA_Driver) {
+        mPromptLineFeedPending = false;
+        return;
+    }
+    if (removeLeadingLineFeed(data)) {
+        mPromptLineFeedPending = false;
+    }
 }
 
 // Only the ESC[#z mode switch is safe to detect MXP by: players can fake text tags like <version>
@@ -6122,6 +6125,7 @@ void cTelnet::gotRest(std::string& mud_data)
             mIsTimerPosting = true;
         }
     } else {
+        dropPromptLineFeed(mud_data);
         mMudData += mud_data;
         postKeepingDetectionTail();
         mMudData = "";
@@ -6795,7 +6799,6 @@ void cTelnet::slot_processReplayChunk()
     if (!cleandata.empty()) {
         gotRest(cleandata);
     }
-    mPromptStartPosted = false;
     for (int prompt = 0; prompt < forcedOffPrompts; ++prompt) {
         emit signal_promptReceived();
     }
@@ -7334,7 +7337,6 @@ Some data loss is likely - please mention this problem to the game admins.)",
         gameSpoke = true;
         gotRest(cleandata);
     }
-    mPromptStartPosted = false;
     for (int prompt = 0; prompt < forcedOffPrompts; ++prompt) {
         emit signal_promptReceived();
     }

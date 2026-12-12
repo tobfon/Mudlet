@@ -500,6 +500,7 @@ private:
     void sendTelnetOption(char type, unsigned char option);
     void gotRest(std::string&);
     void gotPrompt(std::string&);
+    void dropPromptLineFeed(std::string&);
     void postData(bool endsWithPromptMarker = false);
     void postHeldDataBeforeEncodingChange();
     void processSubnegotiation(const std::string& subnegotiation, std::string& textAhead);
@@ -661,8 +662,8 @@ private:
     std::string command;
     // The text of the read being parsed that is still ahead of the subnegotiation being handled
     std::string* mpTextAheadOfSubnegotiation = nullptr;
-    // Whether the start of the prompt being received was posted ahead of an encoding change
-    bool mPromptStartPosted = false;
+    // A GA arrived and the line feed the game sends after it has not yet: the GA fix drops that one only
+    bool mPromptLineFeedPending = false;
     bool iac = false;
     bool iac2 = false;
     bool insb = false;
