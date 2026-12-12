@@ -619,6 +619,9 @@ private:
     QPointer<QLabel> mpLabel_glow;
     QPointer<QSlider> mpSlider_glow;
     QPointer<QLabel> mpLabel_glowAmount;
+    QPointer<QLabel> mpLabel_brightness;
+    QPointer<QSlider> mpSlider_brightness;
+    QPointer<QLabel> mpLabel_brightnessAmount;
     QPointer<QLabel> mpLabel_glowNote;
     QPointer<QGroupBox> mpCard_inputAtPrompt;
     QPointer<QCheckBox> mpCheckBox_inputAtPrompt;

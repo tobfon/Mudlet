@@ -9,7 +9,7 @@ layout(std140, binding = 0) uniform Buf {
     vec4 target;   // x: target height
     vec4 clearColor; // premultiplied
     vec4 overlay;  // x: first window row it covers, y: its rows, z: its width
-    vec4 backdrop; // x: 1 if something shows through behind the text
+    vec4 backdrop; // x: 1 if something shows through behind the text, y: the text's brightness
 } u;
 layout(binding = 1) uniform sampler2D ring;
 layout(binding = 2) uniform sampler2D overlay;
@@ -31,5 +31,5 @@ void main()
         text = u.clearColor;
     }
     vec3 behind = u.backdrop.x > 0.5 ? texelFetch(backdrop, ivec2(p), 0).rgb : vec3(0.0);
-    fragColor = vec4(text.rgb + behind * (1.0 - text.a), 1.0);
+    fragColor = vec4(text.rgb * u.backdrop.y + behind * (1.0 - text.a), 1.0);
 }

@@ -149,6 +149,8 @@ private:
     bool mStagesBaked = false;
     bool mStagePipelinesBuilt = false;
     QStringList mEffectNames;
+    // the text's brightness from a "brightness:<x>" effect, 1 for as drawn
+    float mBrightness = 1.0f;
     QString mCursorShader;
     float mCurrent[4] = {0, 0, 0, 0};
     float mPrevious[4] = {0, 0, 0, 0};

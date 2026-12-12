@@ -380,6 +380,18 @@ void TConsoleGpuView::setBackdrop(const QImage& image)
 void TConsoleGpuView::setEffects(const QStringList& names)
 {
     mEffectNames = names;
+    // "brightness:0.8" scales the text as it is drawn; it is not a stage of its own
+    mBrightness = 1.0f;
+    for (const QString& entry : names) {
+        const QString name = entry.trimmed();
+        if (name.startsWith(QLatin1String("brightness:"))) {
+            bool ok = false;
+            const float value = name.mid(11).toFloat(&ok);
+            if (ok) {
+                mBrightness = std::clamp(value, 0.1f, 2.0f);
+            }
+        }
+    }
     mStagesBaked = false;
     mStagePipelinesBuilt = false;
     update();
@@ -404,6 +416,9 @@ void TConsoleGpuView::bakeStages()
     for (const QString& entry : std::as_const(mEffectNames)) {
         // "bloom:0.6": a name or path, then how strong; a drive letter's colon is part of the path
         QString name = entry.trimmed();
+        if (name.startsWith(QLatin1String("brightness:"))) {
+            continue;
+        }
         float amount = 1.0f;
         if (const int colon = name.lastIndexOf(QLatin1Char(':')); colon > 1) {
             bool ok = false;
@@ -761,7 +776,7 @@ void TConsoleGpuView::render(QRhiCommandBuffer* cb)
                                 float(mOverlayImage.width()),
                                 0.0f,
                                 mBackdrop ? 1.0f : 0.0f,
-                                0.0f,
+                                mBrightness,
                                 0.0f,
                                 0.0f};
     batch->updateDynamicBuffer(mUniforms.get(), 0, sizeof(uniforms), uniforms);

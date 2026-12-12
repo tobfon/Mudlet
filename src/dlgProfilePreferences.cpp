@@ -1757,7 +1757,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for script debugging options, which used to be on a tab called "Special options".
     synonyms.append({groupBox_debug, tr("special options, advanced, debug, developer")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the slider setting how strongly the game's text glows.
-    synonyms.append({mpCard_consoleGlow.data(), tr("glow, bloom, halo, shine, neon, effects, GPU")});
+    synonyms.append({mpCard_consoleGlow.data(), tr("glow, bloom, halo, shine, neon, brightness, dim, effects, GPU")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for typing at the game's prompt instead of in a separate line.
     synonyms.append({mpCard_inputAtPrompt.data(), tr("inline, prompt, caret, cursor, command line, input box, pager, chevron")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how see-through Mudlet's window is.
@@ -2269,40 +2269,45 @@ void dlgProfilePreferences::buildExperimentsCard()
     }
 }
 
-// The bloom's strength in a "consoleEffects" list such as "bloom:0.6,phosphor"; a bare "bloom" is 1, none is 0
-static double bloomAmountIn(const QString& effects)
+// An effect's amount in a "consoleEffects" list such as "bloom:0.6,brightness:0.8": a bare name is 1,
+// a missing one is the fallback
+static double effectAmountIn(const QString& effects, const QString& effect, const double missing)
 {
+    const QString prefix = effect + QLatin1Char(':');
     for (const QString& entry : effects.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = entry.trimmed();
-        if (name == QLatin1String("bloom")) {
+        if (name == effect) {
             return 1.0;
         }
-        if (name.startsWith(QLatin1String("bloom:"))) {
-            return std::max(0.0, name.mid(6).toDouble());
+        if (name.startsWith(prefix)) {
+            return std::max(0.0, name.mid(prefix.size()).toDouble());
         }
     }
-    return 0.0;
+    return missing;
 }
 
-// The list with its bloom set to the amount, or taken out at 0, leaving every other effect where it was
-static QString withBloomAmount(const QString& effects, const double amount)
+// The list with the effect set to the amount, or taken out at the neutral amount, leaving every other
+// effect where it was
+static QString withEffectAmount(const QString& effects, const QString& effect, const double amount, const double neutral, const int decimals)
 {
     QStringList entries;
     bool placed = false;
-    const QString bloom = amount > 0.0 ? qsl("bloom:%1").arg(amount, 0, 'f', 1) : QString();
+    const QString prefix = effect + QLatin1Char(':');
+    const bool keep = qAbs(amount - neutral) > 1e-6;
+    const QString wanted = keep ? qsl("%1:%2").arg(effect).arg(amount, 0, 'f', decimals) : QString();
     for (const QString& entry : effects.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = entry.trimmed();
-        if (name == QLatin1String("bloom") || name.startsWith(QLatin1String("bloom:"))) {
-            if (!placed && !bloom.isEmpty()) {
-                entries << bloom;
+        if (name == effect || name.startsWith(prefix)) {
+            if (!placed && keep) {
+                entries << wanted;
             }
             placed = true;
             continue;
         }
         entries << name;
     }
-    if (!placed && !bloom.isEmpty()) {
-        entries.prepend(bloom);
+    if (!placed && keep) {
+        entries.prepend(wanted);
     }
     return entries.join(QLatin1Char(','));
 }
@@ -2328,6 +2333,26 @@ void dlgProfilePreferences::buildConsoleGlowCard()
     pRow->addWidget(mpLabel_glowAmount);
     auto* pCardLayout = qobject_cast<QVBoxLayout*>(mpCard_consoleGlow->layout());
     pCardLayout->addLayout(pRow);
+    // Percent, 30 to 100: dims the text and so its glow too
+    mpLabel_brightness = new QLabel(mpCard_consoleGlow);
+    mpSlider_brightness = new QSlider(Qt::Horizontal, mpCard_consoleGlow);
+    mpSlider_brightness->setObjectName(qsl("slider_consoleBrightness"));
+    mpSlider_brightness->setRange(30, 100);
+    mpSlider_brightness->setSingleStep(5);
+    mpSlider_brightness->setPageStep(10);
+    mpSlider_brightness->setTickPosition(QSlider::TicksBelow);
+    mpSlider_brightness->setTickInterval(10);
+    mpSlider_brightness->setValue(100);
+    mpLabel_brightness->setBuddy(mpSlider_brightness);
+    mpLabel_brightnessAmount = new QLabel(mpCard_consoleGlow);
+    mpLabel_brightnessAmount->setMinimumWidth(mpLabel_brightnessAmount->fontMetrics().horizontalAdvance(qsl("0000%")));
+    auto* pBrightRow = new QHBoxLayout();
+    pBrightRow->setSpacing(8);
+    pBrightRow->addWidget(mpLabel_brightness);
+    pBrightRow->addWidget(mpSlider_brightness, 1);
+    pBrightRow->addWidget(mpLabel_brightnessAmount);
+    pCardLayout->addLayout(pBrightRow);
+    connect(mpSlider_brightness, &QAbstractSlider::valueChanged, this, &dlgProfilePreferences::showGlowAmount);
     mpLabel_glowNote = new QLabel(mpCard_consoleGlow);
     mpLabel_glowNote->setObjectName(qsl("label_consoleGlowNote"));
     mpLabel_glowNote->setProperty("settingsControlDescription", true);
@@ -2352,6 +2377,9 @@ void dlgProfilePreferences::showGlowAmount()
     const int tenths = mpSlider_glow->value();
     //: Settings, Main display page, Glow card: shown beside the slider when it is at its lowest, where there is no glow
     mpLabel_glowAmount->setText(tenths ? QLocale().toString(tenths / 10.0, 'f', 1) : tr("Off"));
+    if (mpSlider_brightness && mpLabel_brightnessAmount) {
+        mpLabel_brightnessAmount->setText(QLocale().toString(mpSlider_brightness->value()) + QLatin1Char('%'));
+    }
 }
 
 void dlgProfilePreferences::retranslateConsoleGlow()
@@ -2361,8 +2389,10 @@ void dlgProfilePreferences::retranslateConsoleGlow()
     }
     //: Settings, Main display page, Glow card: label of the slider setting how strongly the game's text glows
     mpLabel_glow->setText(tr("Strength:"));
+    //: Settings, Main display page, Glow card: label of the slider dimming the game's text, and with it the glow
+    mpLabel_brightness->setText(tr("Brightness:"));
     //: Description line under the "Glow" card title on the Main display settings page
-    setCardDescription(mpCard_consoleGlow, tr("A soft light around the game's text, strongest around bright colors."));
+    setCardDescription(mpCard_consoleGlow, tr("A soft light around the game's text, strongest around bright colors. Lower the brightness if a strong glow dazzles."));
     showGlowAmount();
     updateGlowAvailability();
 }
@@ -2575,6 +2605,9 @@ void dlgProfilePreferences::updateGlowAvailability()
     mpSlider_glow->setEnabled(live);
     mpLabel_glow->setEnabled(live);
     mpLabel_glowAmount->setEnabled(live);
+    mpSlider_brightness->setEnabled(live);
+    mpLabel_brightness->setEnabled(live);
+    mpLabel_brightnessAmount->setEnabled(live);
     mpLabel_glowNote->setVisible(!note.isEmpty());
     if (!note.isEmpty()) {
         setLinkedText(mpLabel_glowNote, note);
@@ -6194,7 +6227,8 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
             pCheckBox->setChecked(pHost->experimentEnabled(key));
         }
     }
-    mpSlider_glow->setValue(qRound(bloomAmountIn(pHost->getConsoleEffects()) * 10.0));
+    mpSlider_glow->setValue(qRound(effectAmountIn(pHost->getConsoleEffects(), qsl("bloom"), 0.0) * 10.0));
+    mpSlider_brightness->setValue(qRound(effectAmountIn(pHost->getConsoleEffects(), qsl("brightness"), 1.0) * 100.0));
     showGlowAmount();
     updateGlowAvailability();
     mpCheckBox_inputAtPrompt->setChecked(pHost->getInputAtPrompt());
@@ -6691,6 +6725,7 @@ void dlgProfilePreferences::clearHostDetails()
         }
     }
     mpSlider_glow->setValue(0);
+    mpSlider_brightness->setValue(100);
     mpCheckBox_inputAtPrompt->setChecked(false);
     mpCheckBox_keepPrompts->setChecked(false);
     mpComboBox_caretStyle->setCurrentIndex(0);
@@ -8668,7 +8703,10 @@ void dlgProfilePreferences::applyAll()
             }
         }
         if (mSnapshot.dirty(mpSlider_glow)) {
-            pHost->setConsoleEffects(withBloomAmount(pHost->getConsoleEffects(), mpSlider_glow->value() / 10.0));
+            pHost->setConsoleEffects(withEffectAmount(pHost->getConsoleEffects(), qsl("bloom"), mpSlider_glow->value() / 10.0, 0.0, 1));
+        }
+        if (mSnapshot.dirty(mpSlider_brightness)) {
+            pHost->setConsoleEffects(withEffectAmount(pHost->getConsoleEffects(), qsl("brightness"), mpSlider_brightness->value() / 100.0, 1.0, 2));
         }
         if (mSnapshot.dirty(mpCheckBox_inputAtPrompt)) {
             pHost->setInputAtPrompt(mpCheckBox_inputAtPrompt->isChecked());
