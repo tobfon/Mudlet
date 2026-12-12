@@ -1,6 +1,7 @@
 #version 440
 
 // Dual Kawase bloom, a step down: half the size, five taps over a 4x4 block of the source.
+// The method is Marius Bjørge's, "Bandwidth-Efficient Rendering", ARM, SIGGRAPH 2015.
 layout(location = 0) out vec4 fragColor;
 
 layout(std140, binding = 0) uniform Buf {

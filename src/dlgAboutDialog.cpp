@@ -2403,6 +2403,13 @@ QVector<aboutThirdParty> dlgAboutDialog::thirdPartyComponents()
                           "<a href=\"https://github.com/AlexArrufat/ghostty-lantern-cursor\">GitHub</a>"),
                        qsl("MIT"),
                        MIT_Body});
+
+    components.append({qsl("Ghostty"),
+                       //: about:third-party Ghostty. Keep the copyright line as it is
+                       tr("The terminal whose custom-shader interface the GPU console follows, so that its shaders run unchanged. "
+                          "Copyright © 2024 Mitchell Hashimoto, Ghostty contributors. <a href=\"https://ghostty.org\">ghostty.org</a>"),
+                       qsl("MIT"),
+                       MIT_Body});
 #endif
 
 #if defined(WITH_SENTRY) || defined(DEBUG_SHOWALL)

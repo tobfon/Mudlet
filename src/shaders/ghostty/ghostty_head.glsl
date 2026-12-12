@@ -1,7 +1,7 @@
 #version 440
 
 // Ghostty's custom-shader interface (1.4), mapped onto one uniform block. Positions in device
-// pixels with y down; colours sRGB.
+// pixels with y down; colours sRGB. Ghostty's documentation: https://ghostty.org/docs/config/reference#custom-shader
 layout(location = 0) out vec4 ghosttyOut;
 
 layout(std140, binding = 0) uniform Ghostty {
