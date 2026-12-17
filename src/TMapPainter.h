@@ -228,7 +228,7 @@ public:
     static std::optional<bool>
     zoomAtPoint(TArea&, qreal& xyzoom, qreal& mapCenterX, qreal& mapCenterY, const QSize& size, const QPointF& position, const QPoint& angleDelta, Qt::KeyboardModifiers, bool invertZoom);
     static void startSpeedWalk(Host*, TMap*, int fromRoomId, int toRoomId);
-    static void raiseMousePressEvent(Host*);
+    static void raiseMousePressEvent(Host*, Qt::MouseButton button = Qt::NoButton);
 
     // A highlight reaches over the rooms around it but stays under their symbols, ids, names and exit markers, so
     // with one in view every room's body is drawn first, then the highlights, then everything else.

@@ -859,6 +859,8 @@ private:
 
     bool runLua(const QString& code) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(code); }
 
+    QString luaText(const QString& expression) const { return mpHost->getLuaInterpreter()->getLuaString(expression); }
+
     // The pointer moving over the map with no button down, which is all the
     // map sees of a move started from the context menu.
     void hoverTo(const QPoint& position) const { sendMouse(QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton, Qt::NoModifier); }
@@ -2798,6 +2800,20 @@ private slots:
 
         QVERIFY2(runLua(qsl("assert(table.concat(pressEvents, ',') == 'sysMapWindowMousePressEvent,sysMapWindowMousePressed')")),
                  "a click on the map did not raise the old and then the new name of the press once each");
+    }
+
+    void test_thePressEventNamesTheButton()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(runLua(qsl("pressButtons = {}\n"
+                           "registerAnonymousEventHandler('sysMapWindowMousePressed', function(_, button) pressButtons[#pressButtons + 1] = tostring(button) end)")));
+
+        clickAt(pointUnitsFromCentre(1, 0));
+        sendMouse(QEvent::MouseButtonPress, pointUnitsFromCentre(1, 0), Qt::BackButton, Qt::BackButton, Qt::NoModifier);
+        sendMouse(QEvent::MouseButtonRelease, pointUnitsFromCentre(1, 0), Qt::BackButton, Qt::NoButton, Qt::NoModifier);
+
+        QCOMPARE(luaText(qsl("table.concat(pressButtons, ',')")), qsl("LeftButton,BackButton"));
     }
 
     void test_theMenuSwitchesBetweenViewingAndEditing()

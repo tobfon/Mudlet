@@ -1546,7 +1546,7 @@ void T2DMap::mousePressEvent(QMouseEvent* event)
 
     mudlet::self()->activateProfile(mpHost);
     mNewMoveAction = true;
-    TMapPainter::raiseMousePressEvent(mpHost);
+    TMapPainter::raiseMousePressEvent(mpHost, event->button());
     takeFocusAwayFromTheCommandLine(Qt::MouseFocusReason);
 
     updateSelectionWidget();

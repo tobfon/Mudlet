@@ -30,6 +30,7 @@
 #include "TArea.h"
 #include "TBackgroundTask.h"
 #include "TEvent.h"
+#include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TMapLabel.h"
 #include "TRoom.h"
@@ -3723,11 +3724,15 @@ void TMapPainter::startSpeedWalk(Host* pHost, TMap* pMap, const int fromRoomId, 
     }
 }
 
-void TMapPainter::raiseMousePressEvent(Host* pHost)
+void TMapPainter::raiseMousePressEvent(Host* pHost, Qt::MouseButton button)
 {
     TEvent mousePressedEvent{};
     mousePressedEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressed"));
     mousePressedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    if (button != Qt::NoButton) {
+        mousePressedEvent.mArgumentList.append(TLuaInterpreter::csmMouseButtons.value(button));
+        mousePressedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    }
     pHost->raiseEventWithOldName(mousePressedEvent);
 }
 
