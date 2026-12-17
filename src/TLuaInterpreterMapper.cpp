@@ -41,6 +41,7 @@
 #include "TEvent.h"
 #include "TMap.h"
 #include "TMapLabel.h"
+#include "TMapOverlays.h"
 #include "TMedia.h"
 #include "TMapViewFrontend.h"
 #include "TMapViewsFrontend.h"
@@ -5212,6 +5213,143 @@ int TLuaInterpreter::updateMap(lua_State* L)
         host.mpMap->refreshArea(-1);
     }
     return 0;
+}
+
+// A colour from a { r, g, b [, a] } table at the top of the stack, else the fallback
+static QColor overlayColor(lua_State* L, const char* field, const QColor& fallback)
+{
+    lua_getfield(L, -1, field);
+    QColor color = fallback;
+    if (lua_istable(L, -1)) {
+        int parts[4] = {0, 0, 0, 255};
+        for (int i = 0; i < 4; ++i) {
+            lua_rawgeti(L, -1, i + 1);
+            if (lua_isnumber(L, -1)) {
+                parts[i] = std::clamp(static_cast<int>(lua_tonumber(L, -1)), 0, 255);
+            }
+            lua_pop(L, 1);
+        }
+        color = QColor(parts[0], parts[1], parts[2], parts[3]);
+    }
+    lua_pop(L, 1);
+    return color;
+}
+
+static double overlayNumber(lua_State* L, const char* field, const double fallback)
+{
+    lua_getfield(L, -1, field);
+    const double value = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : fallback;
+    lua_pop(L, 1);
+    return value;
+}
+
+static QString overlayString(lua_State* L, const char* field)
+{
+    lua_getfield(L, -1, field);
+    const QString value = lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : QString();
+    lua_pop(L, 1);
+    return value;
+}
+
+// addMapOverlay(areaId, id, { x, y, z, w, h, text, tooltip, fill, border, textColor, lineColor, dashed, lines, menu }):
+// a box centred on x, y in room units, w by h, with polylines { {x1, y1, x2, y2, ...}, ... }; replaces one of that id
+int TLuaInterpreter::addMapOverlay(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "area id");
+    const QString id = getVerifiedString(L, __func__, 2, "overlay id");
+    if (!lua_istable(L, 3)) {
+        lua_pushfstring(L, "addMapOverlay: bad argument #3 type (overlay table expected, got %s!)", luaL_typename(L, 3));
+        return lua_error(L);
+    }
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap || !host.mpMap->mpRoomDB || !host.mpMap->mpRoomDB->getArea(areaId)) {
+        return warnArgumentValue(L, __func__, qsl("area id %1 not found").arg(areaId));
+    }
+    TMapOverlays::Item item;
+    lua_pushvalue(L, 3);
+    item.id = id;
+    const double w = overlayNumber(L, "w", 1.0);
+    const double h = overlayNumber(L, "h", 0.5);
+    item.rect = QRectF(overlayNumber(L, "x", 0) - w / 2.0, overlayNumber(L, "y", 0) - h / 2.0, w, h);
+    item.z = static_cast<int>(overlayNumber(L, "z", 0));
+    item.text = overlayString(L, "text");
+    item.tooltip = overlayString(L, "tooltip");
+    item.fill = overlayColor(L, "fill", item.fill);
+    item.border = overlayColor(L, "border", item.border);
+    item.textColor = overlayColor(L, "textColor", item.textColor);
+    item.lineColor = overlayColor(L, "lineColor", item.lineColor);
+    lua_getfield(L, -1, "dashed");
+    item.dashed = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, -1, "lines");
+    if (lua_istable(L, -1)) {
+        const int lineCount = static_cast<int>(lua_objlen(L, -1));
+        for (int i = 1; i <= lineCount; ++i) {
+            lua_rawgeti(L, -1, i);
+            if (lua_istable(L, -1)) {
+                QPolygonF line;
+                const int numbers = static_cast<int>(lua_objlen(L, -1));
+                for (int j = 1; j + 1 <= numbers; j += 2) {
+                    lua_rawgeti(L, -1, j);
+                    lua_rawgeti(L, -2, j + 1);
+                    line.append(QPointF(lua_tonumber(L, -2), lua_tonumber(L, -1)));
+                    lua_pop(L, 2);
+                }
+                if (line.size() > 1) {
+                    item.lines.append(line);
+                }
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, -1, "menu");
+    if (lua_istable(L, -1)) {
+        const int entries = static_cast<int>(lua_objlen(L, -1));
+        for (int i = 1; i <= entries; ++i) {
+            lua_rawgeti(L, -1, i);
+            item.menu.append(lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : QString());
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 2);
+    host.mpMap->mapOverlays()->setItem(areaId, item);
+    host.mpMap->updatePlayerArea(areaId);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+int TLuaInterpreter::removeMapOverlay(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "area id");
+    const QString id = getVerifiedString(L, __func__, 2, "overlay id");
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap || !host.mpMap->mapOverlays()) {
+        return warnArgumentValue(L, __func__, "no map present or loaded");
+    }
+    const bool removed = host.mpMap->mapOverlays()->removeItem(areaId, id);
+    if (removed) {
+        host.mpMap->updatePlayerArea(areaId);
+    }
+    lua_pushboolean(L, removed);
+    return 1;
+}
+
+// clearMapOverlays([areaId]): one area's items, or every area's
+int TLuaInterpreter::clearMapOverlays(lua_State* L)
+{
+    std::optional<int> areaId;
+    if (lua_gettop(L) > 0 && !lua_isnil(L, 1)) {
+        areaId = getVerifiedInt(L, __func__, 1, "area id", true);
+    }
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap || !host.mpMap->mapOverlays()) {
+        return warnArgumentValue(L, __func__, "no map present or loaded");
+    }
+    host.mpMap->mapOverlays()->clearItems(areaId);
+    host.mpMap->updatePlayerArea(areaId.value_or(-1));
+    lua_pushboolean(L, true);
+    return 1;
 }
 
 int TLuaInterpreter::getCollisionLocationsInArea(lua_State* L)

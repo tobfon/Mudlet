@@ -55,6 +55,7 @@ class CustomLineDrawHandler;
 class CustomLineEditContextMenuHandler;
 class CustomLineEditHandler;
 class CustomLineSession;
+class MapOverlayHandler;
 class MiddleMousePanHandler;
 class RoomMoveActivationHandler;
 class RoomMoveDragHandler;
@@ -108,6 +109,7 @@ public:
     friend class SelectionRectangleHandler;
     friend class PanInteractionHandler;
     friend class MiddleMousePanHandler;
+    friend class MapOverlayHandler;
 
     friend class MapMouseInteractionTest;
     friend class MapViewCueTest;
@@ -471,6 +473,8 @@ private:
     std::unique_ptr<IInteractionHandler> mSelectionRectangleInteractionHandler;
     std::unique_ptr<IInteractionHandler> mLabelInteractionHandler;
     std::unique_ptr<MiddleMousePanHandler> mMiddleMousePanHandler;
+    // Typed, as T2DMap hands it double clicks and hover events the dispatcher does not carry
+    std::unique_ptr<MapOverlayHandler> mMapOverlayHandler;
     std::unique_ptr<IInteractionHandler> mPanInteractionHandler;
 
     MapInteractionContext buildInteractionContext(QMouseEvent* event);

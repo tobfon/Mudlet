@@ -33,6 +33,7 @@
 #include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TMapLabel.h"
+#include "TMapOverlays.h"
 #include "TRoom.h"
 #include "TRoomDB.h"
 #include "mapInfoContributorManager.h"
@@ -1693,6 +1694,81 @@ void TMapPainter::drawDoor(QPainter& painter, const TRoom& room, const QString& 
     painter.restore();
 }
 
+void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const int z)
+{
+    TMapOverlays* overlays = mpMap->mapOverlays();
+    if (!overlays) {
+        return;
+    }
+    auto toWidget = [this](const QPointF& p) {
+        return QPointF(p.x() * mRoomWidth + mRX, -p.y() * mRoomHeight + mRY);
+    };
+    auto rectToWidget = [this](const QRectF& r) {
+        return QRectF(r.left() * mRoomWidth + mRX, -r.bottom() * mRoomHeight + mRY, r.width() * mRoomWidth, r.height() * mRoomHeight);
+    };
+    const QRectF widgetRect(0, 0, width(), height());
+    const QColor lit(255, 225, 140);
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const QList<TMapOverlays::Item>& items = overlays->items(areaId);
+    for (const TMapOverlays::Item& item : items) {
+        if (item.z != z || item.lines.isEmpty()) {
+            continue;
+        }
+        const bool isLit = !mHoveredOverlayId.isEmpty() && item.id == mHoveredOverlayId;
+        QPen pen(isLit ? lit : item.lineColor);
+        pen.setWidthF(std::max(1.0, mRoomWidth * (isLit ? 0.1 : 0.05)));
+        pen.setStyle(item.dashed ? Qt::DashLine : Qt::SolidLine);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        for (const QPolygonF& line : item.lines) {
+            QPolygonF points;
+            for (const QPointF& point : line) {
+                points.append(toWidget(point));
+            }
+            painter.drawPolyline(points);
+        }
+    }
+
+    QFont probe;
+    probe.setPixelSize(100);
+    const QFontMetricsF probeMetrics(probe);
+    for (const TMapOverlays::Item& item : items) {
+        if (item.z != z) {
+            continue;
+        }
+        const QRectF rect = rectToWidget(item.rect);
+        if (!rect.intersects(widgetRect)) {
+            continue;
+        }
+        const bool isLit = !mHoveredOverlayId.isEmpty() && item.id == mHoveredOverlayId;
+        const qreal radius = std::min(rect.height(), rect.width()) * 0.25;
+        painter.setPen(QPen(isLit ? lit : item.border, std::max(1.0, mRoomWidth * (isLit ? 0.08 : 0.04))));
+        painter.setBrush(isLit ? item.fill.lighter(150) : item.fill);
+        painter.drawRoundedRect(rect, radius, radius);
+
+        if (item.text.isEmpty()) {
+            continue;
+        }
+        // As big as the box's height allows, shrunk to its width
+        qreal fontSize = rect.height() * 0.6;
+        const qreal textWidth = probeMetrics.horizontalAdvance(item.text) / 100.0;
+        const qreal room = rect.width() - 0.4 * rect.height();
+        if (textWidth > 0 && textWidth * fontSize > room) {
+            fontSize = room / textWidth;
+        }
+        if (fontSize >= 6) {
+            QFont font;
+            font.setPixelSize(static_cast<int>(fontSize));
+            painter.setFont(font);
+            painter.setPen(item.textColor);
+            painter.drawText(rect, Qt::AlignCenter, item.text);
+        }
+    }
+    painter.restore();
+}
+
 // Not QRect::contains(): it computes left - 1, which overflows at the coordinate limit and inverts the test.
 static bool withinViewportBounds(const QRect& bounds, const int x, const int y)
 {
@@ -2984,6 +3060,7 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         timeViewportQuery = viewportQueryTimer.nsecsElapsed() / 1000000.0;
         paintRoomExits(painter, pen, exitList, pDrawnArea, zLevel, roomBounds, viewportRooms, exitWidth, areaExitsMap);
     }
+    paintMapOverlays(painter, mAreaID, zLevel);
 
     phase5Time = phaseTimer.nsecsElapsed() / 1000000.0;
     phaseTimer.restart();

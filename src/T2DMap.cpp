@@ -36,6 +36,7 @@
 #include "CustomLineEditHandler.h"
 #include "CustomLineSession.h"
 #include "LabelInteractionHandler.h"
+#include "MapOverlayHandler.h"
 #include "MiddleMousePanHandler.h"
 #include "PanInteractionHandler.h"
 #include "RoomAppearance.h"
@@ -586,6 +587,10 @@ T2DMap::T2DMap(QWidget* parent)
     mMiddleMousePanHandler = std::make_unique<MiddleMousePanHandler>(*this);
     registerInteractionHandler(mMiddleMousePanHandler.get(), 500);
 
+    mMapOverlayHandler = std::make_unique<MapOverlayHandler>(*this);
+    registerInteractionHandler(mMapOverlayHandler.get(), 460);
+    setAttribute(Qt::WA_Hover);
+
     mCustomLineDrawContextMenuHandler = std::make_unique<CustomLineDrawContextMenuHandler>(*this);
     registerInteractionHandler(mCustomLineDrawContextMenuHandler.get(), 450);
 
@@ -1133,6 +1138,7 @@ TMapPainter::View T2DMap::painterView() const
     view.mMapCenterY = mMapCenterY;
     view.mIsSecondaryView = mIsSecondaryView;
     view.mLastViewedAreaID = mLastViewedAreaID;
+    view.mHoveredOverlayId = mMapOverlayHandler ? mMapOverlayHandler->hoveredId() : QString();
     view.xyzoom = xyzoom;
     view.xspan = xspan;
     view.yspan = yspan;
@@ -1357,6 +1363,10 @@ void T2DMap::mouseDoubleClickEvent(QMouseEvent* event)
         event->ignore();
         return;
     }
+    if (mMapOverlayHandler->handleDoubleClick(event->pos())) {
+        event->accept();
+        return;
+    }
 
     mPHighlight = event->pos();
     mPick = true;
@@ -1530,6 +1540,10 @@ bool T2DMap::event(QEvent* event)
         //        }
     } else if (event->type() == QEvent::Resize) { // Tweak the room selection widget to fit
         resizeMultiSelectionWidget();
+    } else if (event->type() == QEvent::HoverMove && mMapOverlayHandler) {
+        mMapOverlayHandler->hover(static_cast<QHoverEvent*>(event)->position().toPoint());
+    } else if (event->type() == QEvent::HoverLeave && mMapOverlayHandler) {
+        mMapOverlayHandler->leave();
     }
     return QWidget::event(event);
 }

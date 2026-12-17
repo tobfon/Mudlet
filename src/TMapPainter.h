@@ -96,6 +96,8 @@ struct TMapPainterView
     bool mMapViewOnly = false;
     // The area sysMapAreaChanged was last raised for
     int mLastViewedAreaID = -2;
+    // The script overlay item under the pointer in this view, lit; empty for none
+    QString mHoveredOverlayId;
     qreal xyzoom = 0.0;
     float xspan = 0.0f;
     float yspan = 0.0f;
@@ -373,6 +375,8 @@ public:
     int roomBorderWidth(const TRoom&) const;
     void paintRoomExits(QPainter&, QPen&, QList<ExitToPaint>& exitList, const TArea*, int zLevel, const QRect& roomBounds, const QList<int>& viewportRooms, float exitWidth, QMap<int, QPointF>&);
     void drawDoor(QPainter&, const TRoom&, const QString&, const QLineF&);
+    // The script-made TMapOverlays items and their lines for the area shown, on its z level
+    void paintMapOverlays(QPainter&, int areaId, int z);
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its
     // exit's direction when the other room does not lie that way
     QVector<QPointF> exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub = nullptr) const;

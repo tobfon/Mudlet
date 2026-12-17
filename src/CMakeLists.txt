@@ -164,6 +164,7 @@ set(mudlet_SRCS
     TLuaInterpreterUI.cpp
     TMap.cpp
     TMapLabel.cpp
+    TMapOverlays.cpp
     TMapPainter.cpp
     TMedia.cpp
     TMediaVoice.cpp
@@ -280,6 +281,7 @@ set(mudlet_app_SRCS
     HostDialogs.cpp
     LabelInteractionHandler.cpp
     MapColourPreview.cpp
+    MapOverlayHandler.cpp
     MiddleMousePanHandler.cpp
     mudlet.cpp
     MudletInstanceCoordinator.cpp
@@ -516,6 +518,7 @@ set(mudlet_HDRS
     TMainWindowInfo.h
     TMap.h
     TMapLabel.h
+    TMapOverlays.h
     TMapPainter.h
     TMapViewFrontend.h
     TMapViewsFrontend.h
@@ -649,6 +652,7 @@ set(mudlet_app_HDRS
     LabelInteractionHandler.h
     MacMenuImageVisibility.h
     MapColourPreview.h
+    MapOverlayHandler.h
     MiddleMousePanHandler.h
     mudlet.h
     MudletInstanceCoordinator.h

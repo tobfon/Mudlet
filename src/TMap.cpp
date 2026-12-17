@@ -31,6 +31,7 @@
 #include "TAreaGraph.h"
 #include "TEvent.h"
 #include "TMapLabel.h"
+#include "TMapOverlays.h"
 #include "TMapViewFrontend.h"
 #include "TMapViewsFrontend.h"
 #include "TNullMapViews.h"
@@ -274,6 +275,7 @@ TMap::TMap(Host* pH, const QString& profileName)
 
     mMapInfoContributorManager = new MapInfoContributorManager(this, pH);
     mpAreaGraph = std::make_unique<TAreaGraph>(this);
+    mpMapOverlays = std::make_unique<TMapOverlays>();
 
     connect(mpNetworkAccessManager, &QNetworkAccessManager::finished, this, &TMap::slot_replyFinished);
 }
