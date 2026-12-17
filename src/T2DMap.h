@@ -179,6 +179,8 @@ public:
     void selectRoomsToMove(const QSet<int>& clickedRoomIds, int roomId);
     void moveSelectedRoomsBy(int dx, int dy);
     void updateSelectionWidget();
+    // False for a room of the parts of its area a script has left out of the view
+    bool roomIsShown(int roomId) const;
     std::optional<int> roomIdAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     QSet<int> roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const;
     void populateUserContextMenus(QMenu& menu);

@@ -23,6 +23,7 @@
 #include <QList>
 #include <QPolygonF>
 #include <QRectF>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -31,8 +32,9 @@
 /*
  * What scripts lay over an area's 2D view, none of it saved with the map:
  * - overlay items: boxes with text and lines, drawn scaled with the map, lit on hover and clickable, but never
- *   selected or moved; a click raises sysMapOverlayClicked, a right-click offers the item's menu entries.
- * Which items there are is the script's business; rooms keep their area throughout.
+ *   selected or moved; a click raises sysMapOverlayClicked, a right-click offers the item's menu entries;
+ * - a part: the rooms of the area the view shows, the others left undrawn and unclickable, with a caption.
+ * Which items and parts there are is the script's business; rooms keep their area throughout.
  */
 class TMapOverlays
 {
@@ -55,6 +57,12 @@ public:
         QStringList menu;
     };
 
+    struct Part
+    {
+        QSet<int> rooms;
+        QString caption;
+    };
+
     void setItem(int areaId, const Item& item);
     bool removeItem(int areaId, const QString& id);
     // All areas' items when areaId is nullopt
@@ -63,12 +71,18 @@ public:
     // The topmost item on that level at the point, or -1
     int itemAt(int areaId, int z, const QPointF& mapPoint) const;
 
+    void setPart(int areaId, const Part& part) { mParts.insert(areaId, part); }
+    void clearPart(int areaId) { mParts.remove(areaId); }
+    // Empty rooms: the area is shown whole
+    Part part(int areaId) const { return mParts.value(areaId); }
+
     // When the area is deleted, and for every area when the map is cleared or another loaded
     void forgetArea(int areaId);
     void clear();
 
 private:
     QHash<int, QList<Item>> mItems;
+    QHash<int, Part> mParts;
 };
 
 #endif // MUDLET_TMAPOVERLAYS_H

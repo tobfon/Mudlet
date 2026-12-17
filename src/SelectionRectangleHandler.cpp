@@ -174,6 +174,9 @@ bool SelectionRectangleHandler::handleMouseMove(T2DMap::MapInteractionContext& c
         QSetIterator<int> itSelectedRoom(area->getAreaRooms());
         while (itSelectedRoom.hasNext()) {
             const int currentRoomId = itSelectedRoom.next();
+            if (!mMapWidget.roomIsShown(currentRoomId)) {
+                continue;
+            }
             TRoom* room = mMapWidget.mpMap->mpRoomDB->getRoom(currentRoomId);
             if (!room) {
                 continue;

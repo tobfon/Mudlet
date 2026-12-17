@@ -8135,6 +8135,8 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "addMapOverlay", TLuaInterpreter::addMapOverlay);
     lua_register(pGlobalLua, "removeMapOverlay", TLuaInterpreter::removeMapOverlay);
     lua_register(pGlobalLua, "clearMapOverlays", TLuaInterpreter::clearMapOverlays);
+    lua_register(pGlobalLua, "setMapAreaPart", TLuaInterpreter::setMapAreaPart);
+    lua_register(pGlobalLua, "getMapAreaPart", TLuaInterpreter::getMapAreaPart);
     lua_register(pGlobalLua, "auditAreas", TLuaInterpreter::auditAreas);
     lua_register(pGlobalLua, "sendMSDP", TLuaInterpreter::sendMSDP);
     lua_register(pGlobalLua, "handleWindowResizeEvent", TLuaInterpreter::noop);

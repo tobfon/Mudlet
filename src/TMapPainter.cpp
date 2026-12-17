@@ -1769,6 +1769,29 @@ void TMapPainter::paintMapOverlays(QPainter& painter, const int areaId, const in
     painter.restore();
 }
 
+void TMapPainter::paintMapPartCaption(QPainter& painter, const int areaId)
+{
+    if (!mpMap->mapOverlays()) {
+        return;
+    }
+    const QString caption = mpMap->mapOverlays()->part(areaId).caption;
+    if (caption.isEmpty()) {
+        return;
+    }
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QFont font;
+    font.setPixelSize(14);
+    painter.setFont(font);
+    const QRectF box = QFontMetricsF(font).boundingRect(caption).adjusted(-8, -4, 8, 4).translated(20, height() - 20);
+    painter.setPen(QPen(QColor(235, 195, 95), 1));
+    painter.setBrush(QColor(30, 26, 16, 220));
+    painter.drawRoundedRect(box, 5, 5);
+    painter.setPen(QColor(245, 230, 190));
+    painter.drawText(box, Qt::AlignCenter, caption);
+    painter.restore();
+}
+
 // Not QRect::contains(): it computes left - 1, which overflows at the coordinate limit and inverts the test.
 static bool withinViewportBounds(const QRect& bounds, const int x, const int y)
 {
@@ -1941,6 +1964,11 @@ void TMapPainter::paintRoomExits(QPainter& painter,
             }
             roomsToPaint.append(customLineRoomId);
         }
+    }
+    if (!mShownRooms.isEmpty()) {
+        roomsToPaint.removeIf([this](const int id) {
+            return !mShownRooms.contains(id);
+        });
     }
 
     const auto exitsReachWidget = [&](const TRoom* pRoom) {
@@ -2731,6 +2759,8 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         spendClick();
         return;
     }
+    // A script may show one part of the area: the other rooms are neither drawn nor clicked
+    mShownRooms = mpMap->mapOverlays() ? mpMap->mapOverlays()->part(mAreaID).rooms : QSet<int>{};
 
     phase2Time = phaseTimer.nsecsElapsed() / 1000000.0;
     phaseTimer.restart();
@@ -3057,6 +3087,11 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         QElapsedTimer viewportQueryTimer;
         viewportQueryTimer.start();
         viewportRooms = pDrawnArea->getGridIndex().roomsInViewport(zLevel, roomBounds.left(), roomBounds.right(), roomBounds.top(), roomBounds.bottom());
+        if (!mShownRooms.isEmpty()) {
+            viewportRooms.removeIf([this](const int id) {
+                return !mShownRooms.contains(id);
+            });
+        }
         timeViewportQuery = viewportQueryTimer.nsecsElapsed() / 1000000.0;
         paintRoomExits(painter, pen, exitList, pDrawnArea, zLevel, roomBounds, viewportRooms, exitWidth, areaExitsMap);
     }
@@ -3347,6 +3382,8 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
              << " p6=" << phase6Time << " p7=" << phase7Time;
         qDebug().noquote() << profileOut;
     }
+
+    paintMapPartCaption(painter, mAreaID);
 
     if (viewSettled) {
         viewSettled(*this);
@@ -3690,6 +3727,14 @@ QList<int> TMapPainter::roomsAtPoint(const View& view, const TArea& area, const 
             if (qAbs(mx - rx) < halfW && qAbs(my - ry) < halfH) {
                 hitRooms.append(roomId);
             }
+        }
+    }
+    // Rooms of the parts not shown are not there to click
+    if (view.mpMap->mapOverlays()) {
+        if (const QSet<int> shown = view.mpMap->mapOverlays()->part(view.mAreaID).rooms; !shown.isEmpty()) {
+            hitRooms.removeIf([&shown](const int id) {
+                return !shown.contains(id);
+            });
         }
     }
     return hitRooms;

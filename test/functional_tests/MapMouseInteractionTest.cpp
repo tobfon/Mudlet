@@ -2913,19 +2913,44 @@ private slots:
         closeContextMenu();
     }
 
-    // A later area given the deleted one's id must not inherit its boxes
-    void test_deletingAnAreaDropsItsOverlays()
+    void test_roomsOutsideTheShownPartAreNeitherClickedNorSelected()
+    {
+        buildMap();
+        showMapper(false);
+        QVERIFY(runLua(qsl("setMapAreaPart(%1, {%2, %3}, 'west half')").arg(mAreaId).arg(kPlayerRoomId).arg(kWestRoomId)));
+
+        clickAt(pointUnitsFromCentre(1, 0));
+        QVERIFY(mp2dMap->mMultiSelectionSet.isEmpty());
+
+        dragFromTo(pointUnitsFromCentre(-1.5, 0.5), pointUnitsFromCentre(1.5, -0.5));
+        const QSet<int> expected{kWestRoomId, kPlayerRoomId};
+        QCOMPARE(mp2dMap->mMultiSelectionSet, expected);
+
+        QVERIFY(runLua(qsl("local rooms, caption = getMapAreaPart(%1)\n"
+                           "assert(#rooms == 2 and caption == 'west half')\n"
+                           "setMapAreaPart(%1, nil)\n"
+                           "assert(getMapAreaPart(%1) == nil)")
+                               .arg(mAreaId)));
+    }
+
+    // A later area given the deleted one's id must not inherit its boxes or part
+    void test_deletingAnAreaDropsItsOverlaysAndPart()
     {
         buildMap();
         showMapper(false);
         const int areaId = map()->mpRoomDB->addArea(qsl("Overlay test"));
         QVERIFY(areaId > 0);
-        QVERIFY(runLua(qsl("addMapOverlay(%1, 'box', {x = 0, y = 0})").arg(areaId)));
+        QVERIFY(runLua(qsl("addMapOverlay(%1, 'box', {x = 0, y = 0})\n"
+                           "setMapAreaPart(%1, {%2})")
+                               .arg(areaId)
+                               .arg(kPlayerRoomId)));
         QCOMPARE(map()->mapOverlays()->items(areaId).size(), 1);
+        QVERIFY(!map()->mapOverlays()->part(areaId).rooms.isEmpty());
 
         QVERIFY(runLua(qsl("deleteArea(%1)").arg(areaId)));
 
         QVERIFY(map()->mapOverlays()->items(areaId).isEmpty());
+        QVERIFY(map()->mapOverlays()->part(areaId).rooms.isEmpty());
     }
 
     void test_theMenuSwitchesBetweenViewingAndEditing()

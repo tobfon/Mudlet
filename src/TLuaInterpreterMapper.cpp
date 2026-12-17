@@ -5352,6 +5352,67 @@ int TLuaInterpreter::clearMapOverlays(lua_State* L)
     return 1;
 }
 
+// setMapAreaPart(areaId, roomIds | nil [, caption]): the 2D view of the area draws and clicks only these rooms
+int TLuaInterpreter::setMapAreaPart(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "area id");
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap || !host.mpMap->mapOverlays()) {
+        return warnArgumentValue(L, __func__, "no map present or loaded");
+    }
+    if (lua_gettop(L) < 2 || lua_isnil(L, 2)) {
+        host.mpMap->mapOverlays()->clearPart(areaId);
+    } else {
+        if (!lua_istable(L, 2)) {
+            lua_pushfstring(L, "setMapAreaPart: bad argument #2 type (room id table or nil expected, got %s!)", luaL_typename(L, 2));
+            return lua_error(L);
+        }
+        TMapOverlays::Part part;
+        lua_pushnil(L);
+        while (lua_next(L, 2)) {
+            if (lua_isnumber(L, -1)) {
+                part.rooms.insert(static_cast<int>(lua_tonumber(L, -1)));
+            }
+            lua_pop(L, 1);
+        }
+        if (lua_gettop(L) > 2 && lua_isstring(L, 3)) {
+            part.caption = QString::fromUtf8(lua_tostring(L, 3));
+        }
+        if (part.rooms.isEmpty()) {
+            host.mpMap->mapOverlays()->clearPart(areaId);
+        } else {
+            host.mpMap->mapOverlays()->setPart(areaId, part);
+        }
+    }
+    host.mpMap->updatePlayerArea(areaId);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// getMapAreaPart(areaId): the rooms shown and the caption, or nil while the area is shown whole
+int TLuaInterpreter::getMapAreaPart(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "area id");
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap || !host.mpMap->mapOverlays()) {
+        return warnArgumentValue(L, __func__, "no map present or loaded");
+    }
+    const TMapOverlays::Part part = host.mpMap->mapOverlays()->part(areaId);
+    if (part.rooms.isEmpty()) {
+        lua_pushnil(L);
+        return 1;
+    }
+    QList<int> rooms(part.rooms.cbegin(), part.rooms.cend());
+    std::sort(rooms.begin(), rooms.end());
+    lua_createtable(L, rooms.size(), 0);
+    for (int i = 0; i < rooms.size(); ++i) {
+        lua_pushnumber(L, rooms.at(i));
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_pushstring(L, part.caption.toUtf8().constData());
+    return 2;
+}
+
 int TLuaInterpreter::getCollisionLocationsInArea(lua_State* L)
 {
     const Host& host = getHostFromLua(L);

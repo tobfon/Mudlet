@@ -90,19 +90,37 @@ private slots:
         QVERIFY(overlays.items(2).isEmpty());
     }
 
-    // A deleted area's items must not reach a later area given the same id
-    void forgetAreaAndClearDropItems()
+    void aPartIsKeptUntilCleared()
+    {
+        TMapOverlays overlays;
+        QVERIFY(overlays.part(1).rooms.isEmpty());
+        overlays.setPart(1, {{10, 11, 12}, QStringLiteral("north half")});
+        QCOMPARE(overlays.part(1).rooms, QSet<int>({10, 11, 12}));
+        QCOMPARE(overlays.part(1).caption, QStringLiteral("north half"));
+        QVERIFY(overlays.part(2).rooms.isEmpty());
+        overlays.clearPart(1);
+        QVERIFY(overlays.part(1).rooms.isEmpty());
+        QVERIFY(overlays.part(1).caption.isEmpty());
+    }
+
+    // A deleted area's items and part must not reach a later area given the same id
+    void forgetAreaAndClearDropItemsAndParts()
     {
         TMapOverlays overlays;
         overlays.setItem(1, box(QStringLiteral("a"), QRectF(0, 0, 1, 1)));
+        overlays.setPart(1, {{10}, QString()});
         overlays.setItem(2, box(QStringLiteral("b"), QRectF(0, 0, 1, 1)));
+        overlays.setPart(2, {{20}, QString()});
 
         overlays.forgetArea(1);
         QVERIFY(overlays.items(1).isEmpty());
+        QVERIFY(overlays.part(1).rooms.isEmpty());
         QCOMPARE(overlays.items(2).size(), 1);
+        QCOMPARE(overlays.part(2).rooms, QSet<int>({20}));
 
         overlays.clear();
         QVERIFY(overlays.items(2).isEmpty());
+        QVERIFY(overlays.part(2).rooms.isEmpty());
     }
 };
 

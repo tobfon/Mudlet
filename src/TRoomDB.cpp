@@ -426,7 +426,7 @@ void TRoomDB::removeRoom(QSet<int>& ids)
 
 bool TRoomDB::removeArea(int id)
 {
-    // A script's overlays for the area go with it, not to a later area given its id
+    // A script's overlays and part for the area go with it, not to a later area given its id
     if (mpMap->mapOverlays()) {
         mpMap->mapOverlays()->forgetArea(id);
     }

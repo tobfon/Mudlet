@@ -52,11 +52,13 @@ void TMapOverlays::clearItems(const std::optional<int> areaId)
 void TMapOverlays::forgetArea(const int areaId)
 {
     mItems.remove(areaId);
+    mParts.remove(areaId);
 }
 
 void TMapOverlays::clear()
 {
     mItems.clear();
+    mParts.clear();
 }
 
 const QList<TMapOverlays::Item>& TMapOverlays::items(const int areaId) const

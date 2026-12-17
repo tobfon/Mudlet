@@ -377,6 +377,8 @@ public:
     void drawDoor(QPainter&, const TRoom&, const QString&, const QLineF&);
     // The script-made TMapOverlays items and their lines for the area shown, on its z level
     void paintMapOverlays(QPainter&, int areaId, int z);
+    // The caption of the part of the area shown, over everything the map draws
+    void paintMapPartCaption(QPainter&, int areaId);
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its
     // exit's direction when the other room does not lie that way
     QVector<QPointF> exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub = nullptr) const;
@@ -394,6 +396,8 @@ public:
     int lodExitIndexRoomsHandedOver() const { return mLodExitIndexRoomsHandedOver; }
 
 private:
+    // The rooms of the area this frame draws, when it shows one part of an area in parts; empty for all
+    QSet<int> mShownRooms;
     void paintFrame(QPainter&, PaintResult&, const std::function<void(const View&)>& viewSettled);
     void resolveAreaExitClick(QPainter&, const QMap<int, QPointF>& areaExitsMap, const int speedWalkStartRoomId);
     void spendClick();

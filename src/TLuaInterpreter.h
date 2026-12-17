@@ -265,6 +265,8 @@ public:
     static int addMapOverlay(lua_State*);
     static int removeMapOverlay(lua_State*);
     static int clearMapOverlays(lua_State*);
+    static int setMapAreaPart(lua_State*);
+    static int getMapAreaPart(lua_State*);
     static int getAreaGraph(lua_State*);
     static int setAreaParent(lua_State*);
     static int getAreaParent(lua_State*);

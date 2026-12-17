@@ -45,6 +45,7 @@
 #include "RoomMoveDragHandler.h"
 #include "SelectionRectangleHandler.h"
 #include "TMainConsole.h"
+#include "TMapOverlays.h"
 #include "TMapViewManager.h"
 #include "TRoom.h" // For DIR_XXX defines
 #include "TRoomDB.h"
@@ -139,6 +140,15 @@ void T2DMap::registerInteractionHandler(IInteractionHandler* handler, int priori
     mInteractionDispatcher.registerHandler(handler, priority);
 }
 
+bool T2DMap::roomIsShown(const int roomId) const
+{
+    if (!mpMap || !mpMap->mapOverlays()) {
+        return true;
+    }
+    const QSet<int> shown = mpMap->mapOverlays()->part(mAreaID).rooms;
+    return shown.isEmpty() || shown.contains(roomId);
+}
+
 std::optional<int> T2DMap::roomIdAtWidgetPosition(const QPoint& widgetPosition, const TArea* area) const
 {
     if (!mpMap || !mpMap->mpRoomDB || !area) {
@@ -160,8 +170,10 @@ std::optional<int> T2DMap::roomIdAtWidgetPosition(const QPoint& widgetPosition, 
         const int worldX = qRound(static_cast<double>(mx - fx) / mRoomWidth);
         const int worldY = qRound(static_cast<double>(fy - my) / mRoomHeight);
         const TAreaGridIndex::RoomIds& cellRooms = area->getGridIndex().roomsAt(mz, worldX, worldY);
-        if (!cellRooms.isEmpty()) {
-            return *cellRooms.constBegin();
+        for (const int roomId : cellRooms) {
+            if (roomIsShown(roomId)) {
+                return roomId;
+            }
         }
         return std::nullopt;
     }
@@ -175,7 +187,7 @@ std::optional<int> T2DMap::roomIdAtWidgetPosition(const QPoint& widgetPosition, 
     while (roomIterator.hasNext()) {
         const int roomId = roomIterator.next();
         TRoom* room = mpMap->mpRoomDB->getRoom(roomId);
-        if (!room) {
+        if (!room || !roomIsShown(roomId)) {
             continue;
         }
 
@@ -210,7 +222,12 @@ QSet<int> T2DMap::roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TA
         const int worldX = qRound(static_cast<double>(mx - fx) / mRoomWidth);
         const int worldY = qRound(static_cast<double>(fy - my) / mRoomHeight);
         const TAreaGridIndex::RoomIds& cellRooms = area->getGridIndex().roomsAt(mz, worldX, worldY);
-        return QSet<int>(cellRooms.constBegin(), cellRooms.constEnd());
+        for (const int roomId : cellRooms) {
+            if (roomIsShown(roomId)) {
+                result.insert(roomId);
+            }
+        }
+        return result;
     }
 
     const int halfW = qMax(1, qRound(mRoomWidth * rSize / 2.0));
@@ -220,7 +237,7 @@ QSet<int> T2DMap::roomIdsAtWidgetPosition(const QPoint& widgetPosition, const TA
     while (roomIterator.hasNext()) {
         const int roomId = roomIterator.next();
         TRoom* room = mpMap->mpRoomDB->getRoom(roomId);
-        if (!room) {
+        if (!room || !roomIsShown(roomId)) {
             continue;
         }
 
